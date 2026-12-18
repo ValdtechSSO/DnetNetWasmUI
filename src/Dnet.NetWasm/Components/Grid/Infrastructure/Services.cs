@@ -367,9 +367,26 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
         private decimal[]? scratchDecimalKeys;
         private string[]? lastStringKeys;
         private string[]? scratchStringKeys;
+        // What a sort reads and writes besides its keys: the rows' positions, the texts before they are ordered and their
+        // packed form, and a decimal column's values. Like the keys and the list of the previous sort, they are kept for the
+        // next one, so sorting a million rows again allocates none of them. While they wait they hold no row and no text.
+        private int[]? scratchPositions;
+        private string[]? scratchRawKeys;
+        private ulong[]? scratchPackedKeys;
+        private object?[]? scratchValues;
 
         internal void Forget()
         {
+            // The keys of the order that is forgotten are the next sort's buffers. The texts are released: only the array is kept.
+            if (lastDoubleKeys != null) scratchDoubleKeys = lastDoubleKeys;
+            if (lastLongKeys != null) scratchLongKeys = lastLongKeys;
+            if (lastDecimalKeys != null) scratchDecimalKeys = lastDecimalKeys;
+            if (lastStringKeys != null)
+            {
+                Array.Clear(lastStringKeys, 0, lastStringKeys.Length);
+                scratchStringKeys = lastStringKeys;
+            }
+
             lastTree = null;
             lastSortedChildren = null;
             lastColumn = null;
@@ -926,6 +943,8 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
             cellParams.GridColumn = gridColumn;
             var hyphenMinus = NumberText.HyphenMinus();
             var decimalSeparator = NumberText.ReadableDecimalSeparator();
+            // A list this service made in its previous sort of this tree, which the caller now replaces with this sort's.
+            var replaced = ownerTree != null && ReferenceEquals(ownerTree, lastTree) && ReferenceEquals(nodes, lastSortedChildren) ? nodes : null;
             Forget();
             List<TreeRowNode<TItem>> sorted;
             switch (gridColumn.CellDataType)
@@ -935,7 +954,7 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
                     break;
                 case CellDataType.Number:
                 {
-                    var keys = Keys(nodes, gridColumn, isGroup, cellParams,
+                    var keys = Keys(ref scratchLongKeys, nodes, gridColumn, isGroup, cellParams,
                         data => Reversed(data == null ? long.MinValue : ParseLong(data, hyphenMinus), descending));
                     sorted = Order(nodes, keys);
                     if (ownerTree != null) Remember(ownerTree, sorted, gridColumn, SortKeyKind.Long, longKeys: keys);
@@ -946,7 +965,7 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
                     break;
                 case CellDataType.Date:
                 {
-                    var keys = Keys(nodes, gridColumn, isGroup, cellParams,
+                    var keys = Keys(ref scratchLongKeys, nodes, gridColumn, isGroup, cellParams,
                         data => Reversed((data == null ? DateTime.MinValue : ParseDateTime(data)).Ticks, descending));
                     sorted = Order(nodes, keys);
                     if (ownerTree != null) Remember(ownerTree, sorted, gridColumn, SortKeyKind.Long, longKeys: keys);
@@ -954,7 +973,7 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
                 }
                 case CellDataType.Boolean:
                 {
-                    var keys = Keys(nodes, gridColumn, isGroup, cellParams,
+                    var keys = Keys(ref scratchLongKeys, nodes, gridColumn, isGroup, cellParams,
                         data => Reversed(data != null && ParseBoolean(data) ? 1L : 0L, descending));
                     sorted = Order(nodes, keys);
                     if (ownerTree != null) Remember(ownerTree, sorted, gridColumn, SortKeyKind.Long, longKeys: keys);
@@ -965,6 +984,7 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
                     break;
             }
 
+            if (replaced != null && !ReferenceEquals(sorted, replaced)) scratchChildren = replaced;
             return sorted;
         }
 
@@ -985,10 +1005,10 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
         }
 
         // Each row's key, from its value or its group's (null included).
-        private static T[] Keys<T>(List<TreeRowNode<TItem>> nodes, GridColumn<TItem> gridColumn, bool isGroup, CellParams<TItem> cellParams,
-            Func<object?, T> key)
+        private static T[] Keys<T>(ref T[]? scratch, List<TreeRowNode<TItem>> nodes, GridColumn<TItem> gridColumn, bool isGroup,
+            CellParams<TItem> cellParams, Func<object?, T> key)
         {
-            var keys = new T[nodes.Count];
+            var keys = AcquireBuffer(ref scratch, nodes.Count);
             for (var i = 0; i < nodes.Count; i++)
             {
                 cellParams.RowData = nodes[i].Data!.RowData;
@@ -1003,24 +1023,43 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
         // the same IComparable<T>, with the same steps, so equal keys end in the same order (GridAlgorithmEquivalenceTests). It moves a
         // key and an int instead of a struct and compares primitive keys directly: about three times faster for a million doubles.
         // A descending sort reverses the keys instead of the comparison, exactly: a long is complemented, a double or decimal negated.
-        private static List<TreeRowNode<TItem>> Order<T>(List<TreeRowNode<TItem>> nodes, T[] keys)
+        private List<TreeRowNode<TItem>> Order<T>(List<TreeRowNode<TItem>> nodes, T[] keys)
         {
-            var positions = new int[keys.Length];
-            for (var i = 0; i < positions.Length; i++) positions[i] = i;
+            var positions = Positions(keys.Length);
             Array.Sort(keys, positions);
-            return GatherNodes(nodes, positions);
+            var sorted = GatherNodes(nodes, positions);
+            scratchPositions = positions;
+            return sorted;
         }
 
-        private static List<TreeRowNode<TItem>> GatherNodes(List<TreeRowNode<TItem>> nodes, int[] positions)
+        // The positions 0..n-1 in the kept buffer, which may be longer: Array.Sort moves as many items as there are keys.
+        private int[] Positions(int n)
         {
-            var n = positions.Length;
-            var sortedNodes = new List<TreeRowNode<TItem>>(n);
+            var positions = scratchPositions;
+            scratchPositions = null;
+            if (!Fits(positions?.Length ?? -1, n)) positions = new int[n];
+            for (var i = 0; i < n; i++) positions![i] = i;
+            return positions!;
+        }
+
+        // A kept buffer serves when it is long enough and not more than twice as long: a small group is not given the buffer
+        // of a million rows, which it would keep alive.
+        private static bool Fits(int capacity, int n) => capacity >= n && capacity <= 2L * n;
+
+        // The nodes in the order of the positions, in the list a previous sort left behind when there is one.
+        private List<TreeRowNode<TItem>> GatherNodes(List<TreeRowNode<TItem>> nodes, int[] positions)
+        {
+            var n = nodes.Count;
+            var sortedNodes = scratchChildren;
+            if (sortedNodes != null && !ReferenceEquals(sortedNodes, nodes) && Fits(sortedNodes.Capacity, n)) scratchChildren = null;
+            else sortedNodes = new List<TreeRowNode<TItem>>(n);
 #if NET8_0_OR_GREATER
             CollectionsMarshal.SetCount(sortedNodes, n);
             var src = CollectionsMarshal.AsSpan(nodes);
             var dst = CollectionsMarshal.AsSpan(sortedNodes);
             for (var i = 0; i < n; i++) dst[i] = src[positions[i]];
 #else
+            sortedNodes.Clear();
             for (var i = 0; i < n; i++) sortedNodes.Add(nodes[positions[i]]);
 #endif
             return sortedNodes;
@@ -1236,28 +1275,27 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
         private List<TreeRowNode<TItem>> SortText(TreeRowNode<TItem>? ownerTree, List<TreeRowNode<TItem>> nodes, GridColumn<TItem> gridColumn,
             bool isGroup, CellParams<TItem> cellParams, bool descending)
         {
-            var rawKeys = Keys(nodes, gridColumn, isGroup, cellParams, static data => data?.ToString() ?? string.Empty);
+            var rawKeys = Keys(ref scratchRawKeys, nodes, gridColumn, isGroup, cellParams, static data => data?.ToString() ?? string.Empty);
             var n = rawKeys.Length;
-            if (TryPackAsciiLetters(rawKeys, descending, out var asciiPacked))
+            if (TryPackAsciiLetters(rawKeys, descending, scratchPackedKeys, out var asciiPacked))
             {
-                var positions = new int[n];
-                for (var i = 0; i < n; i++) positions[i] = i;
+                var positions = Positions(n);
                 Array.Sort(asciiPacked, positions);
+                scratchPackedKeys = asciiPacked;
                 return FinishTextSort(ownerTree, nodes, rawKeys, positions, gridColumn, descending);
             }
 
-            if (TryPackFixedPrefixDigits(rawKeys, descending, out var packed))
+            if (TryPackFixedPrefixDigits(rawKeys, descending, scratchPackedKeys, out var packed))
             {
-                var positions = new int[n];
-                for (var i = 0; i < n; i++) positions[i] = i;
+                var positions = Positions(n);
                 Array.Sort(packed, positions);
+                scratchPackedKeys = packed;
                 return FinishTextSort(ownerTree, nodes, rawKeys, positions, gridColumn, descending);
             }
 
             if (TryRankLowCardinalityStrings(rawKeys, descending, out var ranks))
             {
-                var positions = new int[n];
-                for (var i = 0; i < n; i++) positions[i] = i;
+                var positions = Positions(n);
                 Array.Sort(ranks, positions);
                 return FinishTextSort(ownerTree, nodes, rawKeys, positions, gridColumn, descending);
             }
@@ -1274,15 +1312,19 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
                 return sorted;
             }
 
-            var descPositions = new int[n];
-            for (var i = 0; i < n; i++) descPositions[i] = i;
-            Array.Sort(rawKeys, descPositions, ReverseStringComparer.Instance);
+            var descPositions = Positions(n);
+            Array.Sort(rawKeys, descPositions, 0, n, ReverseStringComparer.Instance);
             var descNodes = GatherNodes(nodes, descPositions);
+            scratchPositions = descPositions;
             if (ownerTree != null) Remember(ownerTree, descNodes, gridColumn, SortKeyKind.StringDescending, stringKeys: rawKeys);
             return descNodes;
         }
 
-        private static bool TryPackAsciiLetters(string[] rawKeys, bool descending, out ulong[] packed)
+        // The packed keys go in `buffer` when it has the rows' length: every key is written, so what it held does not matter. A
+        // failed attempt leaves the caller's buffer as its buffer.
+        private static ulong[] PackedKeys(ulong[]? buffer, int n) => buffer != null && buffer.Length == n ? buffer : new ulong[n];
+
+        private static bool TryPackAsciiLetters(string[] rawKeys, bool descending, ulong[]? buffer, out ulong[] packed)
         {
             var n = rawKeys.Length;
             var hasUpper = false;
@@ -1322,7 +1364,7 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
                 return false;
             }
 
-            packed = new ulong[n];
+            packed = PackedKeys(buffer, n);
             if (!hasUpper)
             {
                 for (var i = 0; i < n; i++)
@@ -1464,19 +1506,23 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
         private List<TreeRowNode<TItem>> FinishTextSort(TreeRowNode<TItem>? ownerTree, List<TreeRowNode<TItem>> nodes, string[] rawKeys,
             int[] positions, GridColumn<TItem> gridColumn, bool descending)
         {
-            var n = positions.Length;
+            var n = nodes.Count;
             var sortedNodes = GatherNodes(nodes, positions);
             if (ownerTree != null)
             {
-                var sortedStrings = new string[n];
+                var sortedStrings = AcquireBuffer(ref scratchStringKeys, n);
                 for (var i = 0; i < n; i++) sortedStrings[i] = rawKeys[positions[i]];
                 Remember(ownerTree, sortedNodes, gridColumn, descending ? SortKeyKind.StringDescending : SortKeyKind.String, stringKeys: sortedStrings);
             }
 
+            // The texts in the rows' order were only read: their array is the next sort's, without them.
+            Array.Clear(rawKeys, 0, rawKeys.Length);
+            scratchRawKeys = rawKeys;
+            scratchPositions = positions;
             return sortedNodes;
         }
 
-        private static bool TryPackFixedPrefixDigits(string[] rawKeys, bool descending, out ulong[] packed)
+        private static bool TryPackFixedPrefixDigits(string[] rawKeys, bool descending, ulong[]? buffer, out ulong[] packed)
         {
             var n = rawKeys.Length;
             string? sample = null;
@@ -1491,12 +1537,8 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
 
             if (sample is null)
             {
-                packed = new ulong[n];
-                if (descending)
-                {
-                    for (var i = 0; i < n; i++) packed[i] = ulong.MaxValue;
-                }
-
+                packed = PackedKeys(buffer, n);
+                Array.Fill(packed, descending ? ulong.MaxValue : 0UL);
                 return true;
             }
 
@@ -1548,7 +1590,7 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
                 }
             }
 
-            packed = new ulong[n];
+            packed = PackedKeys(buffer, n);
             for (var i = 0; i < n; i++)
             {
                 var s = rawKeys[i];
@@ -1866,7 +1908,8 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
         private List<TreeRowNode<TItem>> SortDecimals(TreeRowNode<TItem>? ownerTree, List<TreeRowNode<TItem>> nodes, GridColumn<TItem> gridColumn, bool isGroup,
             CellParams<TItem> cellParams, bool descending, bool hyphenMinus, bool decimalSeparator)
         {
-            var values = new object?[nodes.Count];
+            // Read once, as before, into a kept array that is emptied below: it holds a million boxed values meanwhile.
+            var values = AcquireBuffer(ref scratchValues, nodes.Count);
             var doubles = hyphenMinus && decimalSeparator && NumberFormatInfo.CurrentInfo.PositiveSign == "+";
             for (var i = 0; i < nodes.Count; i++)
             {
@@ -1878,19 +1921,20 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
 
             if (doubles)
             {
-                var doubleKeys = new double[values.Length];
+                var doubleKeys = AcquireBuffer(ref scratchDoubleKeys, values.Length);
                 for (var i = 0; i < values.Length; i++)
                 {
                     var key = values[i] is double value ? value : double.NegativeInfinity;
                     doubleKeys[i] = descending ? -key : key;
                 }
 
+                ReleaseValues(values);
                 var sorted = Order(nodes, doubleKeys);
                 if (ownerTree != null) Remember(ownerTree, sorted, gridColumn, SortKeyKind.Double, doubleKeys: doubleKeys);
                 return sorted;
             }
 
-            var decimalKeys = new decimal[values.Length];
+            var decimalKeys = AcquireBuffer(ref scratchDecimalKeys, values.Length);
             for (var i = 0; i < values.Length; i++)
             {
                 var data = values[i];
@@ -1898,9 +1942,16 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
                 decimalKeys[i] = descending ? -key : key;
             }
 
+            ReleaseValues(values);
             var sortedDecimals = Order(nodes, decimalKeys);
             if (ownerTree != null) Remember(ownerTree, sortedDecimals, gridColumn, SortKeyKind.Decimal, decimalKeys: decimalKeys);
             return sortedDecimals;
+        }
+
+        private void ReleaseValues(object?[] values)
+        {
+            Array.Clear(values, 0, values.Length);
+            scratchValues = values;
         }
 
         // Integral and decimal values are the numbers their text parses to: they skip the text (a million rows, a million strings).
@@ -2514,36 +2565,148 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
             return tree;
         }
 
-        private void GroupLeafNodes(TreeRowNode<TItem> tree, GridColumn<TItem> gridColumn, ref long lastId, CellParams<TItem> cellParams)
+        private void GroupLeafNodes(TreeRowNode<TItem> tree, GridColumn<TItem> gridColumn, ref long lastId, CellParams<TItem> cellParams) =>
+            tree.Children = GroupLeaves(tree.Children!, gridColumn, ref lastId, cellParams);
+
+        // What a grouping notes besides its lists, kept for the next one. Between groupings they hold no text and no value.
+        private readonly Dictionary<string, int> groupsByKey = new();
+        private readonly List<string> groupKeys = new();
+        private Dictionary<long, int>? groupsByNumber;
+        private int[] groupCounts = new int[16];
+        private int[]? groupOfRow;
+
+        // Grouping in two passes. The first reads each row's value once and notes its group, a number, counting the group's
+        // rows; the second makes each group's list with the capacity it needs and fills it. The groups, their order (that of
+        // their first row, with the rows without a value last) and their rows' order are those of one pass over a dictionary of
+        // lists, which is what Dnet.Blazor does; the lists no longer grow by doubling, and an integer's text is made per value, not per row.
+        // The first pass is one loop over locals: split into a method per row it took twice as long in the AOT build.
+        private List<TreeRowNode<TItem>> GroupLeaves(List<TreeRowNode<TItem>> leaves, GridColumn<TItem> gridColumn, ref long lastId,
+            CellParams<TItem> cellParams)
         {
-            var groups = new Dictionary<string, List<TreeRowNode<TItem>>>();
-            var order = new List<string>();
-            var nullGroup = new List<TreeRowNode<TItem>>();
-            foreach (var child in tree.Children!)
+            var n = leaves.Count;
+            var groupOf = groupOfRow;
+            // The buffer of the previous grouping, unless it is too short or more than twice as long.
+            if (groupOf is null || groupOf.Length < n || groupOf.Length > 2L * n) groupOfRow = groupOf = new int[n];
+            var byKey = groupsByKey;
+            var keys = groupKeys;
+            var byNumber = groupsByNumber;
+            var counts = groupCounts;
+            // Empty already, unless a column function threw in the middle of the previous grouping.
+            byKey.Clear();
+            keys.Clear();
+            byNumber?.Clear();
+            var without = 0;
+            string? lastKey = null;
+            var lastGroup = -1;
+            var hasLastNumber = false;
+            var lastNumber = 0L;
+            var lastNumberGroup = -1;
+            for (var i = 0; i < n; i++)
             {
-                cellParams.RowData = child.Data!.RowData;
-                var cellValue = CellData(gridColumn, cellParams);
-                if (cellValue == null)
+                cellParams.RowData = leaves[i].Data!.RowData;
+                var value = gridColumn.CellDataFn!(cellParams);
+                int group;
+                if (value is string text)
                 {
-                    nullGroup.Add(child);
+                    // Rows that follow each other often share a value: the same text is the same group, without a lookup.
+                    if (lastKey is not null && (ReferenceEquals(text, lastKey) || string.Equals(text, lastKey))) group = lastGroup;
+                    else
+                    {
+                        if (!byKey.TryGetValue(text, out group)) group = NewGroup(text, ref counts);
+                        lastKey = text;
+                        lastGroup = group;
+                    }
+                }
+                else if (value is null)
+                {
+                    groupOf[i] = -1;
+                    without++;
                     continue;
                 }
-
-                var groupKey = cellValue.ToString()!;
-                if (!groups.TryGetValue(groupKey, out var group))
+                else
                 {
-                    group = new List<TreeRowNode<TItem>>();
-                    groups[groupKey] = group;
-                    order.Add(groupKey);
+                    // An integer's text is its value's, whatever its type: its group is found by the number, and the text is
+                    // made once per value instead of once per row. Not a double or a decimal: 0.0 equals -0.0 and 1.0m equals
+                    // 1.00m, with other texts.
+                    long number;
+                    var integer = true;
+                    switch (value)
+                    {
+                        case int v: number = v; break;
+                        case long v: number = v; break;
+                        case short v: number = v; break;
+                        case byte v: number = v; break;
+                        case sbyte v: number = v; break;
+                        case ushort v: number = v; break;
+                        case uint v: number = v; break;
+                        default:
+                            number = 0;
+                            integer = false;
+                            break;
+                    }
+
+                    if (!integer)
+                    {
+                        var key = value.ToString()!;
+                        if (!byKey.TryGetValue(key, out group)) group = NewGroup(key, ref counts);
+                    }
+                    else if (hasLastNumber && number == lastNumber)
+                    {
+                        group = lastNumberGroup;
+                    }
+                    else
+                    {
+                        byNumber ??= groupsByNumber = new Dictionary<long, int>();
+                        if (!byNumber.TryGetValue(number, out group))
+                        {
+                            var key = value.ToString()!;
+                            if (!byKey.TryGetValue(key, out group)) group = NewGroup(key, ref counts);
+                            byNumber.Add(number, group);
+                        }
+
+                        hasLastNumber = true;
+                        lastNumber = number;
+                        lastNumberGroup = group;
+                    }
                 }
 
-                group.Add(child);
+                counts[group]++;
+                groupOf[i] = group;
             }
 
-            var newChildren = new List<TreeRowNode<TItem>>(groups.Count + (nullGroup.Count > 0 ? 1 : 0));
-            foreach (var groupValue in order) newChildren.Add(CreateGroupNode(groupValue, groups[groupValue], gridColumn, ref lastId));
-            if (nullGroup.Count > 0) newChildren.Add(CreateGroupNode(null, nullGroup, gridColumn, ref lastId));
-            tree.Children = newChildren;
+            // One list per group, and a last one for the rows without a value.
+            var groups = new List<TreeRowNode<TItem>>[keys.Count + 1];
+            for (var g = 0; g < keys.Count; g++) groups[g] = new List<TreeRowNode<TItem>>(counts[g]);
+            var last = groups[keys.Count] = new List<TreeRowNode<TItem>>(without);
+            for (var i = 0; i < n; i++)
+            {
+                var group = groupOf[i];
+                (group < 0 ? last : groups[group]).Add(leaves[i]);
+            }
+
+            var newChildren = new List<TreeRowNode<TItem>>(keys.Count + (without > 0 ? 1 : 0));
+            for (var g = 0; g < keys.Count; g++) newChildren.Add(CreateGroupNode(keys[g], groups[g], gridColumn, ref lastId));
+            if (without > 0) newChildren.Add(CreateGroupNode(null, last, gridColumn, ref lastId));
+            // The texts and the values belong to the rows: they are not kept after the grouping.
+            byKey.Clear();
+            keys.Clear();
+            return newChildren;
+        }
+
+        // A group for a text seen for the first time, with no rows yet.
+        private int NewGroup(string key, ref int[] counts)
+        {
+            var group = groupKeys.Count;
+            groupsByKey.Add(key, group);
+            groupKeys.Add(key);
+            if (group == counts.Length)
+            {
+                Array.Resize(ref counts, 2 * group);
+                groupCounts = counts;
+            }
+
+            counts[group] = 0;
+            return group;
         }
 
         private static TreeRowNode<TItem> CreateGroupNode(string? groupValue, List<TreeRowNode<TItem>> children, GridColumn<TItem> gridColumn, ref long lastId) => new()
@@ -2553,8 +2716,6 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
             ColumnName = gridColumn.DataField,
             Value = groupValue,
         };
-
-        private static object? CellData(GridColumn<TItem> gridColumn, CellParams<TItem> cellParams) => gridColumn.CellDataFn!(cellParams);
 
         /// <inheritdoc />
         public TreeRowNode<TItem> RemoveGroupByColumn(TreeRowNode<TItem> tree, GridColumn<TItem> gridColumn, List<GridColumn<TItem>> gridColumns, ref long lastId, CellParams<TItem> cellParams)
@@ -2604,7 +2765,10 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
 
         private static void FlattenGroups(TreeRowNode<TItem> tree)
         {
-            var flattenedNodes = new List<TreeRowNode<TItem>>();
+            // Counted first: the list of a million rows is made once, not grown to it.
+            var count = 0;
+            foreach (var child in tree.Children!) count += child.Children!.Count;
+            var flattenedNodes = new List<TreeRowNode<TItem>>(count);
             foreach (var child in tree.Children!) flattenedNodes.AddRange(child.Children!);
             tree.Children = flattenedNodes;
         }
@@ -2619,37 +2783,17 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
                 return;
             }
 
-            var groups = new Dictionary<string, List<TreeRowNode<TItem>>>();
-            var order = new List<string>();
-            var nullGroup = new List<TreeRowNode<TItem>>();
+            // The rows of every group of the level below, in the order those groups list them.
             cellParams.GridColumn = subtreeGridColumn;
+            var rows = 0;
             foreach (var treeChild in tree.Children)
             foreach (var subtreeChild in treeChild.Children!)
-            foreach (var leafNode in subtreeChild.Children!)
-            {
-                cellParams.RowData = leafNode.Data!.RowData;
-                var cellValue = CellData(subtreeGridColumn, cellParams);
-                if (cellValue == null)
-                {
-                    nullGroup.Add(leafNode);
-                    continue;
-                }
-
-                var groupKey = cellValue.ToString()!;
-                if (!groups.TryGetValue(groupKey, out var group))
-                {
-                    group = new List<TreeRowNode<TItem>>();
-                    groups[groupKey] = group;
-                    order.Add(groupKey);
-                }
-
-                group.Add(leafNode);
-            }
-
-            var newChildren = new List<TreeRowNode<TItem>>(groups.Count + (nullGroup.Count > 0 ? 1 : 0));
-            foreach (var groupValue in order) newChildren.Add(CreateGroupNode(groupValue, groups[groupValue], subtreeGridColumn, ref lastId));
-            if (nullGroup.Count > 0) newChildren.Add(CreateGroupNode(null, nullGroup, subtreeGridColumn, ref lastId));
-            tree.Children = newChildren;
+                rows += subtreeChild.Children!.Count;
+            var leaves = new List<TreeRowNode<TItem>>(rows);
+            foreach (var treeChild in tree.Children)
+            foreach (var subtreeChild in treeChild.Children!)
+                leaves.AddRange(subtreeChild.Children!);
+            tree.Children = GroupLeaves(leaves, subtreeGridColumn, ref lastId, cellParams);
         }
     }
 

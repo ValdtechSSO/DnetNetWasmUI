@@ -61,6 +61,21 @@
                     return count() === 10 && new Set(labels).size === 10
                         && labels.every(label => /^Team [0-9]$/.test(label));
                 },
+                sortSales() {
+                    // Sales ascending without an update: rank 0's 0.5 leads.
+                    return count() === rows && document.querySelector('[title="Sales"][aria-sort="ascending"]')
+                        && salesAscending() && cells(19)[0]?.textContent.trim() === "0.5";
+                },
+                groupAge() {
+                    // The wide fixture's ages, 18 to 92: 75 collapsed groups named by their number.
+                    const labels = Array.from(grid.querySelectorAll(".blg-tree-group-content"), el => el.textContent.trim());
+                    return count() === 75 && labels.length > 1 && labels.every(label => /^[0-9]{2}$/.test(label));
+                },
+                ungroup() {
+                    // Any column: the grid may be scrolled sideways, and it mounts only the columns in view.
+                    return count() === rows && !grid.querySelector(".blg-tree-group-content")
+                        && grid.querySelectorAll('[role="gridcell"]').length > 1;
+                },
             };
             function salesAscending() {
                 const sales = Array.from(cells(19), el => Number(el.textContent.trim()));
@@ -83,6 +98,20 @@
                     }
                 }, {once: true, capture: true});
             });
+        },
+
+        // The columns at one end of the grid: the wide fixture mounts only those in view.
+        async columns(end) {
+            const horizontal = document.querySelector(".blg-body-horizontal-scroll-viewport");
+            horizontal.scrollLeft = end ? horizontal.scrollWidth : 0;
+            await until(() => cells(end ? 19 : 2).length > 1 || grid.querySelector(".blg-tree-group-content"), "Columns in view");
+            await frame();
+        },
+
+        // The linear memory of the app's WebAssembly instance, which only grows: what the page has needed so far.
+        memory() {
+            const sizes = (window.__gridPerfMemories ?? []).map(memory => memory.buffer.byteLength);
+            return sizes.length ? Math.max(...sizes) : null;
         },
 
         async endOfScroll(rows) {

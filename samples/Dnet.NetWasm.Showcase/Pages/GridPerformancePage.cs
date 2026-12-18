@@ -7,6 +7,7 @@ using Dnet.NetWasm.Components.Grid.Infrastructure.Entities;
 using Dnet.NetWasm.Infrastructure.Models.SearchModels;
 using Dnet.NetWasm.Showcase.Shared;
 using NetWasm.UI;
+using NetWasm.UI.Reactive;
 using static NetWasm.UI.Html;
 
 namespace Dnet.NetWasm.Showcase.Pages;
@@ -59,7 +60,14 @@ internal sealed class GridPerformancePage(int count, bool wide = false) : Compon
         // The wide fixtures also measure an update: 1,000 of the rows, the first ones, are replaced by copies with another greeting
         // and lower sales, below every other row's and the previous update's: in a view sorted by sales they move to the top.
         var updates = 0;
-        return Div(view, Button(Type("button"), Attr("data-grid-perf", "update"), OnClick(() => _ = UpdateRows()), "Update 1,000 rows"));
+        // And what a run of operations in one page leaves in the managed heap: each click writes the reading's number, the
+        // heap's bytes and the collections so far.
+        var readings = 0;
+        var heap = new Signal<string>("Heap");
+        return Div(view,
+            Button(Type("button"), Attr("data-grid-perf", "update"), OnClick(() => _ = UpdateRows()), "Update 1,000 rows"),
+            Button(Type("button"), Attr("data-grid-perf", "heap"), OnClick(() => heap.Value = string.Create(CultureInfo.InvariantCulture,
+                $"{++readings} {GC.GetTotalMemory(false)} {GC.CollectionCount(0)}")), Text(() => heap.Value)));
 
         async Task UpdateRows()
         {
@@ -103,11 +111,11 @@ internal sealed class GridPerformancePage(int count, bool wide = false) : Compon
 
     private static void AddWideColumns(List<GridColumn<SamplePerson>> columns)
     {
-        void Add(string field, Func<SamplePerson, object> read, bool decimalSort = false)
+        void Add(string field, Func<SamplePerson, object> read, bool decimalSort = false, bool groups = false)
         {
             var id = columns.Count + 1;
             columns.Add(new() { ColumnId = id, ColumnOrder = id, HeaderName = field, DataField = field,
-                Width = 160, Height = 40, CellDataFn = p => read(p.RowData!),
+                Width = 160, Height = 40, CellDataFn = p => read(p.RowData!), ShowGroupingButtons = groups,
                 CellDataType = decimalSort ? CellDataType.Number : CellDataType.None, IsDecimalCellDataType = decimalSort, Sortable = decimalSort });
         }
 
@@ -115,7 +123,8 @@ internal sealed class GridPerformancePage(int count, bool wide = false) : Compon
         Add(nameof(SamplePerson.LastName), p => p.LastName);
         Add(nameof(SamplePerson.Email), p => p.Email);
         Add(nameof(SamplePerson.Phone), p => p.Phone);
-        Add(nameof(SamplePerson.Age), p => p.Age!);
+        // An integer column that groups: 75 ages.
+        Add(nameof(SamplePerson.Age), p => p.Age!, groups: true);
         Add(nameof(SamplePerson.Balance), p => p.Balance);
         Add(nameof(SamplePerson.Address), p => p.Address);
         Add(nameof(SamplePerson.IsActive), p => p.IsActive);
