@@ -285,6 +285,7 @@ public struct DocumentPaint : IEquatable<DocumentPaint>
 Source painting sequence, opacity from zero to one, PDF blend mode and one-based page clip index.
 
 - `public DocumentPaint(int Order, double Opacity, string BlendMode, int Clip)`: Source painting sequence, opacity from zero to one, PDF blend mode and one-based page clip index.
+- `public bool AlphaIsShape { get; }`: PDF AIS. Constant alpha and the soft mask modify geometric coverage in knockout groups.
 - `public string BlendMode { get; init; }`
 - `public int Clip { get; init; }`
 - `public double Opacity { get; init; }`
@@ -487,6 +488,7 @@ public sealed record PdfArchiveProof
 One verified CMS object. Kind is signature, signature-timestamp or document-timestamp. SecureThrough is the time of the next authenticated proof, or the verification time for the last seal. Digest names follow HashAlgorithmName. TimestampPolicy is the signed policy OID of an RFC 3161 token.
 
 - `public PdfArchiveProof(string SignatureName, string Kind, DateTimeOffset SecureThrough, string Digest, int RsaBits, string ImprintDigest, string TimestampPolicy)`: One verified CMS object. Kind is signature, signature-timestamp or document-timestamp. SecureThrough is the time of the next authenticated proof, or the verification time for the last seal. Digest names follow HashAlgorithmName. TimestampPolicy is the signed policy OID of an RFC 3161 token.
+- `public string CertificateDigest { get; }`: ESS certificate identifier digest. Policies can exclude legacy SHA1 identifiers independently of SHA-2 signatures and imprints.
 - `public string Digest { get; init; }`
 - `public string ImprintDigest { get; init; }`
 - `public string Kind { get; init; }`

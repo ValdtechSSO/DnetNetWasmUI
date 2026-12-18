@@ -23,7 +23,7 @@ The worker sends JSON output to browser-owned Blob parts in chunks of at most 64
 ## Run locally
 
 Choose **Ejecutar todo** (F5) in VS Code or run `python3 -B tools/e2e/run_samples.py` from the repository root.
-When the terminal prints `Samples ready`, DnetDocLab is available on port 8769 alongside the other four samples.
+When the terminal prints `Samples ready`, DnetDocLab is available on port 8769 alongside the other samples.
 
 To run DnetDocLab on its own, use
 

@@ -106,6 +106,8 @@ internal sealed class PdfSubstitution
     internal string? FamilyOf(PdfTrueType? font) =>
         fonts.Find(f=>f.Font == font) is { } source ? PdfMetrics.Face(source.InternalName ?? source.Name).Family : null;
 
+    internal static IPdfOutlines FieldCascade(PdfTrueType[] faces) => new Cascade(null,faces);
+
     internal static PdfTrueType? FieldFace(IPdfOutlines? font,int code) => font switch
     {
         PdfTrueType face when face.FieldId(code) > 0 => face,

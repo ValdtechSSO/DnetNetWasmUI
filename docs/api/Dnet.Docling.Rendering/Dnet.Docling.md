@@ -32,9 +32,9 @@ Pixel rectangle relative to the upper left of an unrotated page.
 public sealed class PageRenderCache
 ```
 
-Single-consumer least-recently-used cache for an immutable document snapshot.
+Single-consumer least-recently-used cache for an immutable document snapshot. It also keeps the clip, group and mask buffers of its latest render for the next page.
 
-- `public PageRenderCache(DoclingDocument document, int capacity = 33554432)`: Creates a cache with a byte limit for retained RGBA buffers.
+- `public PageRenderCache(DoclingDocument document, int capacity = 33554432)`: Creates a cache with a byte limit for retained RGBA buffers. Working buffers kept between renders have a separate limit of the same size.
 - `public RenderedPage RenderPage(int number, double scale = 1, PageRegion? region = null, int samples = 8)`: Returns a cached raster or renders a new page or region.
 
 ## RenderedPage

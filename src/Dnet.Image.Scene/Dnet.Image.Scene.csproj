@@ -7,6 +7,7 @@
     <ProjectReference Include="../Dnet.Image.Drawing/Dnet.Image.Drawing.csproj" />
     <ProjectReference Include="../Dnet.Image.Typography/Dnet.Image.Typography.csproj" />
     <InternalsVisibleTo Include="Dnet.Image.Pdf" />
+    <InternalsVisibleTo Include="Dnet.Image.Animation" />
     <InternalsVisibleTo Include="Dnet.Image.Vector" />
     <InternalsVisibleTo Include="Dnet.Image.Gpu" />
     <InternalsVisibleTo Include="Dnet.Image.Gpu.Native" />

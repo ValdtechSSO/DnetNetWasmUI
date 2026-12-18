@@ -123,7 +123,7 @@ public sealed partial class SvgDocument
                     if (clipping != null && !simpleClip) image = Mask(image, clipping, m, true);
                     if (mask != "none") image = Mask(image, Resource(mask, "mask"), m, false);
                     if (opacity != 1) image = MultiplyAlpha(image, opacity);
-                    target.DrawImage(image);
+                    target.DrawOwnedImage(image);
                 }
                 else Draw(target, node, style, m);
                 target.Restore();
@@ -199,7 +199,7 @@ public sealed partial class SvgDocument
                         Pattern(buffer, pattern, style, data);
                         target.Save();
                         target.Transform(m.Inverse());
-                        target.DrawImage(MultiplyAlpha(buffer.Finish().Render(), style.FillAlpha));
+                        target.DrawOwnedImage(MultiplyAlpha(buffer.Finish().Render(), style.FillAlpha));
                         target.Restore();
                     }
                 }

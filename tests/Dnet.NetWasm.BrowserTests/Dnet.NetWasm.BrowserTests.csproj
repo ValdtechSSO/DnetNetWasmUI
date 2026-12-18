@@ -43,6 +43,7 @@
     <Using Include="Microsoft.Playwright" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../../tools/e2e/pdf/CompositionFixtures.cs" Link="Pdf/CompositionFixtures.cs" />
     <Compile Include="../WebFontFixture.cs" Link="WebFontFixture.cs" />
     <Compile Include="../GraphicsFontFixture.cs" Link="GraphicsFontFixture.cs" />
   </ItemGroup>

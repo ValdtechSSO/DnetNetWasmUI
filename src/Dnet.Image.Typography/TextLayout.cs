@@ -75,9 +75,14 @@ public sealed class TextLayout
     {
         int xmin = Math.Max(0, -offsetX), ymin = Math.Max(0, -offsetY);
         int xmax = Math.Min(Width, width - offsetX), ymax = Math.Min(Height, height - offsetY);
-        var cache = new Dictionary<(FontFace, int, float, Matrix3x2), FontFace.Mask>();
         var graphs = new Dictionary<(FontFace,int),TrueType.InkLayer[]?>();
-        int cacheBytes = 0;
+        // The masks of each face are taken for the whole draw. Most paragraphs use one face,
+        // so the list exists only once a fallback or a styled run brings a second one.
+        FontFace? face = null;
+        GlyphMasks? masks = null;
+        List<(FontFace Face, GlyphMasks Masks)>? taken = null;
+        try
+        {
         foreach (var p in positions)
         {
             var colour = p.Style.Colour;
@@ -105,32 +110,42 @@ public sealed class TextLayout
                     paint = paint with { Alpha = (byte)MathF.Round(paint.Alpha*node.Opacity) };
                     widePaint = widePaint with { Alpha = (ushort)MathF.Round(widePaint.Alpha*node.Opacity) };
                 }
-                var key = (p.Face, id, p.Style.FontSize, matrix);
-                if (!cache.TryGetValue(key, out var mask))
-                {
-                    mask = p.Face.Rasterize(id, p.Style.FontSize, !wide.IsEmpty, matrix);
-                    int bytes = mask.Width * mask.Height * (wide.IsEmpty ? 1 : 2);
-                    if (cache.Count < 1024 && cacheBytes + bytes <= 4194304)
-                    {
-                        cache.Add(key, mask);
-                        cacheBytes += bytes;
-                    }
-                }
+                var mask = MasksOf(p.Face).Get(p.Face, id, p.Style.FontSize, !wide.IsEmpty, matrix);
                 float scale = p.Face.Scale(p.Style.FontSize);
                 int left = x + mask.Left, top = baseline + mask.Top;
                 int x0 = Math.Max(0, xmin - left), x1 = Math.Min(mask.Width, xmax - left);
                 int y0 = Math.Max(0, ymin - top), y1 = Math.Min(mask.Height, ymax - top);
+                var sample = node?.Sample;
+                if (sample == null)
+                {
+                    // One colour for the whole glyph: each mask row is walked beside its destination row.
+                    for (int row = y0; row < y1; row++)
+                    {
+                        int k = row * mask.Width + x0, end = k + x1 - x0;
+                        int dest = ((row + top + offsetY) * width + x0 + left + offsetX) * 4;
+                        if (wide.IsEmpty)
+                        {
+                            var coverage = mask.Alpha;
+                            for (; k < end; k++, dest += 4)
+                                if (coverage[k] != 0) Paint(pixels, dest, paint, coverage[k]);
+                        }
+                        else
+                        {
+                            var coverage = mask.Wide;
+                            for (; k < end; k++, dest += 4)
+                                if (coverage[k] != 0) widePaint.Over(wide, dest, Rgba64.Multiply(coverage[k], widePaint.Alpha));
+                        }
+                    }
+                    continue;
+                }
                 for (int row = y0; row < y1; row++)
                 for (int col = x0; col < x1; col++)
                 {
                     int k = row * mask.Width + col;
                     int dest = ((row + top + offsetY) * width + col + left + offsetX) * 4;
-                    if (node?.Sample != null)
-                    {
-                        var shade = node.Sample((col+mask.Left+.5f)/scale, -(row+mask.Top+.5f)/scale, colour with { Alpha = 255 });
-                        paint = shade with { Alpha = (byte)((shade.Alpha*colour.Alpha+127)/255) };
-                        widePaint = Rgba64.FromRgba(shade) with { Alpha = Rgba64.Multiply((ushort)(shade.Alpha*257),ink.Alpha) };
-                    }
+                    var shade = sample((col+mask.Left+.5f)/scale, -(row+mask.Top+.5f)/scale, colour with { Alpha = 255 });
+                    paint = shade with { Alpha = (byte)((shade.Alpha*colour.Alpha+127)/255) };
+                    widePaint = Rgba64.FromRgba(shade) with { Alpha = Rgba64.Multiply((ushort)(shade.Alpha*257),ink.Alpha) };
                     if (!wide.IsEmpty) widePaint.Over(wide, dest, Rgba64.Multiply(mask.Wide[k], widePaint.Alpha));
                     else if (mask.Alpha[k] != 0) Paint(pixels, dest, paint, mask.Alpha[k]);
                 }
@@ -143,6 +158,29 @@ public sealed class TextLayout
                 if (p.Style.Underline) Rule(wide, ink, baseline + thickness, x, end, thickness, colour);
                 if (p.Style.Strikethrough) Rule(wide, ink, baseline - Round(p.Style.FontSize * .28f), x, end, thickness, colour);
             }
+        }
+        }
+        finally
+        {
+            if (taken != null) foreach (var (owner, used) in taken) owner.ReturnMasks(used);
+            else face?.ReturnMasks(masks!);
+        }
+
+        GlyphMasks MasksOf(FontFace wanted)
+        {
+            if (ReferenceEquals(wanted, face)) return masks!;
+            if (face != null) taken ??= [(face, masks!)];
+            if (taken != null)
+                foreach (var (owner, used) in taken)
+                    if (ReferenceEquals(owner, wanted))
+                    {
+                        face = owner;
+                        return masks = used;
+                    }
+            face = wanted;
+            masks = wanted.TakeMasks();
+            taken?.Add((face, masks));
+            return masks;
         }
 
         void Rule(Span<ushort> output, Rgba64 ink, int y, int first, int end, int thickness, Rgba colour)
@@ -163,6 +201,16 @@ public sealed class TextLayout
     {
         int alpha = (coverage * colour.Alpha + 127) / 255;
         if (alpha == 0) return;
+        // Nothing shows through opaque ink, and a transparent destination has nothing to show.
+        // The general formula returns exactly the ink for both, so the divisions are skipped.
+        if (alpha == 255 || pixels[i + 3] == 0)
+        {
+            pixels[i] = colour.Red;
+            pixels[i + 1] = colour.Green;
+            pixels[i + 2] = colour.Blue;
+            pixels[i + 3] = (byte)alpha;
+            return;
+        }
         int source = alpha * 255;
         int dest = pixels[i + 3] * (255 - alpha);
         int total = source + dest;

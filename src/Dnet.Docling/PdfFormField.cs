@@ -95,7 +95,7 @@ internal sealed partial class PdfReader
 
     // Bind dataset leaves by full SOM paths. Never evaluate scripts or
     // expressions, or follow external data connections.
-    private Dictionary<string,string> ReadXfa(Dict form,out Part? template)
+    private Dictionary<string,string> ReadXfa(Dict form,out Part? template,bool datasetsOnly)
     {
         var values = new Dictionary<string,string>();
         template = null;
@@ -108,7 +108,10 @@ internal sealed partial class PdfReader
             {
                 for (int i = 0; i+1 < packets.Count && i < 256; i += 2)
                 {
-                    if (FieldText(Optional(packets[i])) is not ("template" or "datasets") ||
+                    // A fixed AcroForm already has a page tree. Only bound values
+                    // can affect its appearance, not the dynamic XFA template.
+                    string? packet=FieldText(Optional(packets[i]));
+                    if (packet!="datasets" && (datasetsOnly || packet!="template") ||
                         Optional(packets[i+1]) is not Dict { Offset: > 0 } stream) continue;
                     var tree = Part.Parse(ReadStream(stream,ref budget).ToArray());
                     template ??= tree.All("template").FirstOrDefault();
@@ -220,11 +223,13 @@ internal sealed partial class PdfReader
 
     private int cmsBudget = 32;
     private readonly HashSet<Dict> documentStamps = [];
+    private int approvalCount;
     private static bool IsStamp(Dict signature) =>
         signature.Get("/Type") is "/DocTimeStamp" || signature.Get("/SubFilter") is "/ETSI.RFC3161";
     private void RecordSignature(string name,Dict signature)
     {
         if (IsStamp(signature)) documentStamps.Add(signature);
+        else approvalCount++;
         string key = "signature."+name;
         // A shared qualified name would mix the results of different signers.
         if (!metadata.TryAdd(key+".coverage","invalid"))
@@ -242,7 +247,7 @@ internal sealed partial class PdfReader
             return;
         }
         metadata[key+".integrity"] = "unchecked";
-        var data = bytes;
+        var data = signedInput ?? bytes;
         if (Optional(signature.Get("/ByteRange")) is not List<object> ranges ||
             ranges is not ["0",string first,string second,string last] || !int.TryParse(first,out int a) ||
             !int.TryParse(second,out int b) || !int.TryParse(last,out int n) || a <= 0 || b <= a+1L || b > data.Length ||
@@ -295,7 +300,9 @@ internal sealed partial class PdfReader
                 signatureBudget -= b+n;
                 return ComputeDigest(algorithm);
             },intermediates,timestamp);
-            RecordEvidence(key,certificate,intermediates);
+            RecordEvidence(key,certificate,intermediates,approvalRange:archiveProofs!=null && !timestamp
+                ? "0 "+a.ToString(System.Globalization.CultureInfo.InvariantCulture)+" "+
+                    b.ToString(System.Globalization.CultureInfo.InvariantCulture)+" "+n.ToString(System.Globalization.CultureInfo.InvariantCulture) : null);
             metadata[key+".integrity"] = "verified";
             if (!timestamp && validationReferences is { Count: > 0 })
             {
@@ -306,10 +313,11 @@ internal sealed partial class PdfReader
             }
             if (checkChain != null)
             {
-                bool profile = timestamp ? signature.Get("/Type") is "/DocTimeStamp" :
+                bool profile = signature.Get("/Filter") is string { Length: > 1 } filter && filter[0]=='/' &&
+                    !signature.ContainsKey("/Cert") && (timestamp ? signature.Get("/Type") is "/DocTimeStamp" :
                     signature.Get("/Type") is "/Sig" && signature.Get("/SubFilter") is "/ETSI.CAdES.detached" &&
                     certificate.CertificateBound && !certificate.SigningTime &&
-                    FieldText(signature.Get("/M")) is { Length: > 0 };
+                    FieldText(signature.Get("/M")) is { Length: > 0 });
                 (verifiedRanges ??= []).Add(new(key,a,b+n,timestamp,certificate.Time,profile));
             }
             if (!timestamp && certificate.Unsigned != null)
@@ -335,7 +343,7 @@ internal sealed partial class PdfReader
         }
     }
 
-    private void RecordEvidence(string prefix,PdfCms.Verified evidence,List<ReadOnlyMemory<byte>>? intermediates,bool nested = false)
+    private void RecordEvidence(string prefix,PdfCms.Verified evidence,List<ReadOnlyMemory<byte>>? intermediates,bool nested = false,string? approvalRange=null)
     {
         metadata[prefix+(nested ? ".timestampCertificateSha256" : ".certificateSha256")] = Convert.ToHexStringLower(SHA256.HashData(evidence.Certificate.Span));
         if (evidence.Time is { } time)
@@ -348,8 +356,15 @@ internal sealed partial class PdfReader
             archiveProofs[(prefix,nested)] = new(prefix["signature.".Length..],
                 nested ? "signature-timestamp" : evidence.Time == null ? "signature" : "document-timestamp",
                 default,evidence.DigestName,evidence.Signature.Length*8,evidence.ImprintDigest,evidence.TimestampPolicy)
-                { SignatureAlgorithm = evidence.Pss ? "RSASSA-PSS" : "RSASSA-PKCS1-v1_5" };
-        var (chain,revocation) = checkChain(evidence.Certificate,intermediates!,evidence.Time);
+                {
+                    CertificateDigest=evidence.CertificateDigest,
+                    SignatureAlgorithm=evidence.Pss ? "RSASSA-PSS" : "RSASSA-PKCS1-v1_5",
+                    ApprovalRange=approvalRange,
+                    UnorderedCertificates=evidence.UnorderedCertificates,
+                    ValidationDigest=Convert.ToBase64String(SHA256.HashData(
+                        evidence.Time==null ? evidence.Signature.AsSpan() : evidence.Token.Span))
+                };
+        var (chain,revocation) = checkChain(evidence.Certificate,intermediates!,evidence.Time,evidence.RequiredChain);
         metadata[prefix+(nested ? ".timestampChain" : ".chain")] = chain;
         if (revocation != null) metadata[prefix+(nested ? ".timestampRevocation" : ".revocation")] = revocation;
     }

@@ -10,6 +10,15 @@ import run_samples
 
 
 class SampleLauncherTests(unittest.TestCase):
+    def test_pdf_lab_launch_publishes_only_the_pdf_lab(self):
+        with (patch.object(run_samples, "publish") as publish,
+              patch.object(run_samples, "serve_samples") as serve,
+              patch.object(run_samples.os, "chdir"), patch.dict(run_samples.os.environ)):
+            run_samples.main("DnetPdfLab")
+        project = Path("samples/DnetPdfLab")
+        publish.assert_called_once_with("DnetPdfLab", project)
+        self.assertEqual(serve.call_args.args[0], {"DnetPdfLab": (project / "bin/Release/net10.0-netwasm/publish", 8770)})
+
     def test_f5_includes_document_lab(self):
         with (patch.object(run_samples, "publish") as publish,
               patch.object(run_samples, "serve_samples") as serve,
@@ -19,7 +28,10 @@ class SampleLauncherTests(unittest.TestCase):
         publish.assert_any_call("DnetDocLab", project)
         published = serve.call_args.args[0]
         self.assertEqual(published["DnetDocLab"], (project / "bin/Release/net10.0-netwasm/publish", 8769))
-        self.assertEqual(set(published), {"Showcase", "Examples", "TraceViewer", "DnetImageLab", "DnetDocLab"})
+        pdf = Path("samples/DnetPdfLab")
+        publish.assert_any_call("DnetPdfLab", pdf)
+        self.assertEqual(published["DnetPdfLab"], (pdf / "bin/Release/net10.0-netwasm/publish", 8770))
+        self.assertEqual(set(published), {"Showcase", "Examples", "TraceViewer", "DnetImageLab", "DnetDocLab", "DnetPdfLab"})
 
 
 class SharedServerTests(unittest.TestCase):

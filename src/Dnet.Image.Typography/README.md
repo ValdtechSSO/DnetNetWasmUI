@@ -48,6 +48,8 @@ byte[] png = caption.GetBytes();
 
 Layout measures advances and line boxes without allocating an image. Each line exposes its text, left edge, top, width, height and absolute baseline. All measurements are in pixels. Calling Render repeatedly returns independent transparent RGBA images. Use the optional Drawing package's DrawImage to place the result on a photo.
 
+Each `FontFace` keeps the coverage of recently drawn glyphs, up to 2 MiB, so text that repeats a glyph at the same size does not rasterize it again. The pixels are the same either way, and a face can still be shared between threads.
+
 ## Load a custom font
 
 Both `FontFace.Load` overloads detect standalone TrueType, [WOFF](https://www.w3.org/TR/WOFF/) and [WOFF2](https://www.w3.org/TR/WOFF2/) by signature. The reader handles zlib, Brotli, transformed glyf/loca and hmtx tables. Supply TrueType outlines in a single face. Collections, CFF and CFF2 are unsupported. The input, decompressed table stream and reconstructed font each have a 64 MiB limit. Multiple buffers can coexist during loading. The reader consumes the glyph data for rendering and skips web metadata, private data and checksum validation.

@@ -6,6 +6,37 @@ namespace Dnet.Docling;
 
 internal sealed partial class PdfReader
 {
+    internal sealed record HybridField(string Type,string Value,bool Editable,bool Calculated,string Binding);
+
+    // Evaluate the XFA independently of the fixed page tree. Only the dataset
+    // stream and the validated values cross back into the original document.
+    internal static (int Id,byte[] Packet,Dictionary<string,HybridField> Fields) HybridValues(
+        byte[] source,IReadOnlyDictionary<string,string> edits)
+    {
+        var reader=new PdfReader(new PdfInput(source)) { editing=true };
+        var root=reader.Index(null);
+        if (reader.Optional(root.Get("/AcroForm")) is not Dict form ||
+            reader.Optional(form.Get("/Fields")) is not List<object> { Count:>0 } ||
+            root.ContainsKey("/Perms")) throw new NotSupportedException();
+        form["/Fields"]=new List<object>();
+        root["/NeedsRendering"]="true";
+        var pages=reader.CompleteLayout(root,edits);
+        var inputs=reader.editable.Select(f=>f.Name).ToHashSet(StringComparer.Ordinal);
+        var fields=new Dictionary<string,HybridField>(StringComparer.Ordinal);
+        foreach (Dict page in (List<object>)pages["/Kids"])
+        foreach (Dict widget in (List<object>)page["/Annots"])
+        {
+            if (FieldText(widget.Get("/T")) is not string path) continue;
+            if (!reader.xfaBindings.TryGetValue(path,out var binding) || widget.Get("/FT") is not string type ||
+                !fields.TryAdd(path,new(type,FieldText(widget.Get("/V")) ?? "",inputs.Contains(path),
+                    reader.xfaFormulas!.ContainsKey(path),binding))) throw new NotSupportedException();
+        }
+        if (fields.Count==0 || fields.Count!=reader.xfaBindings.Count ||
+            reader.xfaBindings.Values.Distinct().Count()!=fields.Count) throw new NotSupportedException();
+        reader.UpdateDatasets(form,edits);
+        return (reader.datasetId,reader.datasetRevision!,fields);
+    }
+
     private byte[]? datasetRevision;
     private int datasetId;
 

@@ -17,7 +17,6 @@ internal sealed partial class PdfReader
     {
         // Broken optional references should not stop the page reader or
         // prevent it from finding the next embedded output intent.
-        object? Optional(object? value) => value is Reference r ? objects.GetValueOrDefault(r.Id) : value;
         if (Optional(catalog.Get("/OutputIntents")) is not List<object> intents) return;
         foreach (var item in intents)
         {

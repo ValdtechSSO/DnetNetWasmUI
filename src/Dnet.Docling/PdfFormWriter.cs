@@ -17,18 +17,19 @@ internal sealed partial class PdfReader
         if (int.TryParse(trailer.Get("/Size") as string,out int size)) trailerSize = Math.Max(size,trailerSize);
     }
 
-    internal static byte[] WriteFields(byte[] original,IReadOnlyDictionary<string,string> values)
+    internal static byte[] WriteFields(byte[] original,IReadOnlyDictionary<string,string> values,
+        IReadOnlyDictionary<string,Func<string,Func<string,string>,string>>? calculations=null,ScriptHost? host=null,bool refreshXfa=false)
     {
         if (!original.AsSpan().StartsWith("%PDF-"u8)) throw new InvalidDataException("Missing PDF header.");
-        var reader = new PdfReader(new PdfInput(original));
+        var reader = new PdfReader(new PdfInput(original)) { xfaHandlers=calculations,scriptHost=host };
         var catalog = reader.Index(null);
-        if (values.Count == 0) return original.ToArray();
+        if (values.Count == 0 && !refreshXfa) return original.ToArray();
         if (reader.Optional(catalog.Get("/AcroForm")) is not Dict form ||
             catalog.ContainsKey("/Perms") || reader.hasGenerations || reader.updateCount >= 64)
             throw new NotSupportedException("Cannot append a revision to this PDF.");
         object? originalPages = catalog.Get("/Pages");
         reader.ReadFields(catalog,values);
-        if (form.ContainsKey("/XFA") && reader.xfaFormulas == null)
+        if ((refreshXfa || form.ContainsKey("/XFA")) && reader.xfaFormulas == null)
             throw new NotSupportedException("Unsupported XFA layout.");
         if (reader.applied.Count != values.Count)
             throw new ArgumentException("Unknown or noneditable PDF field.",nameof(values));

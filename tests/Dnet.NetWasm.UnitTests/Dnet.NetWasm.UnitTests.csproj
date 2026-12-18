@@ -15,6 +15,9 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Dnet.Docling.Rendering/Dnet.Docling.Rendering.csproj" />
+    <ProjectReference Include="../../src/Dnet.Pdf/Dnet.Pdf.csproj" />
+    <ProjectReference Include="../../src/Dnet.Pdf.Jint/Dnet.Pdf.Jint.csproj" />
+    <ProjectReference Include="../../src/Dnet.Pdf.Rendering/Dnet.Pdf.Rendering.csproj" />
     <ProjectReference Include="../../src/Dnet.Docling/Dnet.Docling.csproj" />
     <ProjectReference Include="../../src/Dnet.Image/Dnet.Image.csproj" />
     <ProjectReference Include="../../src/Dnet.Image.Drawing/Dnet.Image.Drawing.csproj" />
@@ -41,6 +44,8 @@
     <EmbeddedResource Include="../../samples/Dnet.NetWasm.TraceViewer/wwwroot/traces/storefront.nettrace.gz" LogicalName="storefront.nettrace.gz" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../../tools/e2e/pdf-wasm/SparsePdf.cs" Link="Pdf/SparsePdf.cs" />
+    <Compile Include="../../tools/e2e/pdf/CompositionFixtures.cs" Link="Pdf/CompositionFixtures.cs" />
     <Compile Include="../WebFontFixture.cs" Link="WebFontFixture.cs" />
     <Compile Include="../GraphicsFontFixture.cs" Link="GraphicsFontFixture.cs" />
   </ItemGroup>

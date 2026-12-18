@@ -204,14 +204,14 @@ internal sealed class OfficeLayout(Dictionary<string,string> metadata)
 
         internal static bool HasEastAsianText(string text) => text.Any(EastAsian);
 
-        internal List<string> Wrap(string text,double width,double size,int capacity)
+        internal List<string> Wrap(string text,double width,double size,int capacity,List<int>? starts=null)
         {
-            if (!TryWrap(text,width,size,capacity,out var lines)) owner.Warn("text-clipped");
+            if (!TryWrap(text,width,size,capacity,out var lines,starts)) owner.Warn("text-clipped");
             return lines;
         }
 
         // Probing a smaller size must not flag clipping until the final layout is known.
-        internal bool TryWrap(string text,double width,double size,int capacity,out List<string> lines)
+        internal bool TryWrap(string text,double width,double size,int capacity,out List<string> lines,List<int>? starts=null)
         {
             lines = [];
             text = text.ReplaceLineEndings("\n");
@@ -240,6 +240,7 @@ internal sealed class OfficeLayout(Dictionary<string,string> metadata)
                     at = split > start ? split : before;
                     break;
                 }
+                starts?.Add(start);
                 lines.Add(text[start..at].TrimEnd());
                 if (at == text.Length) break;
                 start = at;

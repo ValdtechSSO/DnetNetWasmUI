@@ -1,7 +1,7 @@
 name: Publish NuGet packages
 run-name: Publish ${{ inputs.image_only && 'Dnet.Image' || inputs.docling_only && 'Dnet.Docling' || 'Dnet.NetWasm' }} ${{ inputs.version || github.ref_name }} by @${{ github.actor }}
 
-# Publishes Dnet.NetWasm, Dnet.NetWasm.Themes, Dnet.Image, Dnet.Docling and Dnet.NetWasm.ImageEditor with Trusted Publishing (OIDC). No API key
+# Publishes the shared UI, image, Docling and PDF packages with Trusted Publishing (OIDC). No API key
 # is stored in the repository. Manual runs can select the image family or a standalone stable Docling release. A vX.Y.Z tag starts the shared release. The whole CI
 # (build-test.yml) runs first and the packages are published only if it passes. See docs/nuget-publishing.md.
 on:
@@ -165,7 +165,7 @@ jobs:
 
   publish:
     if: inputs.docling_only != true && inputs.image_only != true
-    name: Pack and publish
+    name: Validate and publish tested archives
     needs: [version, ci]
     runs-on: ubuntu-24.04
     environment: nuget
@@ -174,6 +174,7 @@ jobs:
       id-token: write   # the OIDC token that NuGet/login exchanges for a temporary API key
     env:
       VERSION: ${{ needs.version.outputs.value }}
+      RELEASE_IDS: Dnet.NetWasm Dnet.NetWasm.Themes Dnet.Image Dnet.Image.ColorManagement Dnet.Docling Dnet.Docling.Rendering Dnet.Pdf Dnet.Pdf.Rendering Dnet.NetWasm.ImageEditor
     steps:
       - uses: actions/checkout@v4
 
@@ -182,13 +183,21 @@ jobs:
           global-json-file: global.json
           dotnet-version: 10.0.x
 
-      # Builds are deterministic and CI checks that two clean packs are identical (check-reproducible-pack.sh), so these
-      # packages are the ones the CI jobs tested.
-      - name: Pack the five packages
+      - uses: actions/download-artifact@v4
+        with:
+          name: netwasm-packages-${{ github.run_id }}
+          path: ${{ runner.temp }}/tested-packages
+      - name: Select the tested archives in dependency order
+        shell: bash
         run: |
-          for p in src/Dnet.NetWasm src/Dnet.NetWasm.Themes src/Dnet.Image src/Dnet.Docling src/Dnet.NetWasm.ImageEditor; do
-            dotnet pack "$p" -c Release -o "$PACKAGE_OUTPUT" -p:ContinuousIntegrationBuild=true
+          set -euo pipefail
+          tested="$RUNNER_TEMP/tested-packages"
+          (cd "$tested" && sha256sum --check SHA256SUMS)
+          mkdir -p "$PACKAGE_OUTPUT"
+          for id in $RELEASE_IDS; do
+            cp "$tested/$id.$VERSION."{nupkg,snupkg} "$PACKAGE_OUTPUT/"
           done
+          python3 tools/check-pdf-packages.py "$PACKAGE_OUTPUT" "$VERSION"
 
       - name: Validate the packages
         shell: bash
@@ -243,7 +252,7 @@ jobs:
         env:
           NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
         run: |
-          for id in Dnet.NetWasm Dnet.NetWasm.Themes Dnet.Image Dnet.Docling Dnet.NetWasm.ImageEditor; do
+          for id in $RELEASE_IDS; do
             dotnet nuget push "$PACKAGE_OUTPUT/$id.$VERSION.nupkg" \
               --api-key "$NUGET_API_KEY" \
               --source https://api.nuget.org/v3/index.json \

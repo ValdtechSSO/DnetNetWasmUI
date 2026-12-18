@@ -161,7 +161,7 @@ public sealed partial class ImageScene
                     case 1:
                         int w = reader.ReadInt32(), h = reader.ReadInt32();
                         SceneRecorder.CheckSize(w, h);
-                        recorder.DrawImage(RgbaImage.TakeOwnership(Bytes(w * h * 4), w, h));
+                        recorder.DrawOwnedImage(RgbaImage.TakeOwnership(Bytes(w * h * 4), w, h));
                         break;
                     case 2:
                         string text = Text(8192), family = Text(4096);

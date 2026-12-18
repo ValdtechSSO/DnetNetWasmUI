@@ -50,11 +50,23 @@ internal sealed partial class PdfReader
     private static bool PixelFilter(string? filter) => filter is null or "/FlateDecode" or "/Fl" or
         "/LZWDecode" or "/LZW" or "/RunLengthDecode" or "/RL" or "/ASCIIHexDecode" or "/AHx" or "/ASCII85Decode" or "/A85";
 
+    private Func<object?,object?>? streamResolver;
+    private byte[]? inflateScratch;
+
     private ReadOnlyMemory<byte> ReadStream(Dict dict,ref int available,bool skipLast = false,
         byte[]? inline = null,bool image = false)
     {
         if (inline == null && dict.Offset == 0) throw new InvalidDataException("Missing PDF stream.");
-        object? filter = Resolve(dict.Get("/Filter"));
+        return DecodeStream(dict,ref available,streamResolver ??= Resolve,default,bytes,skipLast,inline,image,
+            displayOnly ? inflateScratch ??= new byte[65536] : null);
+    }
+
+    // Imported streams own an encoded buffer. The reader can instead borrow ranges from its input.
+    internal static ReadOnlyMemory<byte> DecodeStream(Dict dict,ref int available,Func<object?,object?> resolve,
+        ReadOnlyMemory<byte> encoded,PdfInput? source=null,bool skipLast=false,byte[]? inline=null,bool image=false,
+        byte[]? scratch=null)
+    {
+        object? filter = resolve(dict.Get("/Filter"));
         var chain = filter as List<object>;
         int total = chain?.Count ?? (filter == null ? 0 : 1);
         if (total > 8) throw new InvalidDataException("PDF filter chain limit.");
@@ -67,42 +79,57 @@ internal sealed partial class PdfReader
                 if ((available -= inline.Length) < 0) throw new InvalidDataException("Inline image budget exceeded.");
                 return inline;
             }
-            if ((available -= dict.Length) < 0) throw new InvalidDataException("PDF stream budget exceeded.");
-            return bytes.AsMemory(dict.Offset,dict.Length);
+            if ((available -= source == null ? encoded.Length : dict.Length) < 0) throw new InvalidDataException("PDF stream budget exceeded.");
+            return source?.AsMemory(dict.Offset,dict.Length) ?? encoded;
         }
-        object? parameters = Resolve(dict.Get("/DecodeParms"));
+        object? parameters = resolve(dict.Get("/DecodeParms"));
         if (parameters is List<object> list && list.Count != total) throw new InvalidDataException("Misaligned PDF filter parameters.");
         ReadOnlyMemory<byte> data = default;
         for (int i = 0; i < count; i++)
         {
-            var options = parameters is List<object> parms ? Resolve(parms[i]) as Dict : parameters as Dict;
-            object? method = chain == null ? filter : Resolve(chain[i]);
+            var options = parameters is List<object> parms ? resolve(parms[i]) as Dict : parameters as Dict;
+            object? method = chain == null ? filter : resolve(chain[i]);
             // The syntax reader already decoded the first inline filter while
             // locating its exact end. Later filters use the same path as XObjects.
             if (i == 0 && inline != null) data = inline;
             else if (method is "/FlateDecode" or "/Fl")
             {
-                using var input = i == 0 ? bytes.Open(dict.Offset,dict.Length) : OpenBuffer(data);
+                using var input = i == 0 && source != null ? source.Open(dict.Offset,dict.Length) : OpenBuffer(i==0 ? encoded : data);
                 using var z = new ZLibStream(input,CompressionMode.Decompress);
-                using var output = new MemoryStream();
-                var chunk = new byte[8192];
-                int n;
-                while ((n = z.Read(chunk)) > 0)
+                // Inflate directly into owned storage. A one-byte sentinel at the
+                // budget boundary distinguishes exact-length output from overflow.
+                int compressed=i==0 && source!=null ? dict.Length : (i==0 ? encoded : data).Length;
+                // Reuse a reader-local prefix across the many small font, form
+                // and object streams. No decoded range escapes backed by scratch.
+                var buffer=scratch!=null && available>=scratch.Length ? scratch :
+                    new byte[Math.Min(Math.Clamp(compressed,256,16384),available)];
+                int length=0;
+                while (true)
                 {
-                    if (output.Length+n > available) throw new InvalidDataException("PDF stream budget exceeded.");
-                    output.Write(chunk,0,n);
+                    if (length==buffer.Length)
+                    {
+                        int extra=z.ReadByte();
+                        if (extra<0) break;
+                        if (length>=available) throw new InvalidDataException("PDF stream budget exceeded.");
+                        Array.Resize(ref buffer,(int)Math.Min(available,2L*length));
+                        buffer[length++]=(byte)extra;
+                        continue; // Also check overflow if the sentinel filled the final byte.
+                    }
+                    int n=z.Read(buffer.AsSpan(length));
+                    if (n==0) break;
+                    length+=n;
                 }
-                data = output.GetBuffer().AsMemory(0,(int)output.Length);
+                data=ReferenceEquals(buffer,scratch) ? buffer.AsSpan(0,length).ToArray() : buffer.AsMemory(0,length);
             }
             else
             {
-                var input = i == 0 ? bytes.AsSpan(dict.Offset,dict.Length) : data.Span;
+                var input = i == 0 && source != null ? source.AsSpan(dict.Offset,dict.Length) : (i==0 ? encoded : data).Span;
                 data = method switch
                 {
                     "/ASCIIHexDecode" or "/AHx" => DecodeHex(input,available),
                     "/ASCII85Decode" or "/A85" => DecodeAscii85(input,available),
                     "/RunLengthDecode" or "/RL" => DecodeRuns(input,available),
-                    "/LZWDecode" or "/LZW" => DecodeLzw(input,default,available,EarlyChange(Resolve(options?.Get("/EarlyChange"))),out _),
+                    "/LZWDecode" or "/LZW" => DecodeLzw(input,default,available,EarlyChange(resolve(options?.Get("/EarlyChange"))),out _),
                     _ => throw new NotSupportedException("Unsupported PDF stream filter.")
                 };
             }
@@ -110,7 +137,7 @@ internal sealed partial class PdfReader
             // For a terminal pixel filter PdfImage handles prediction during
             // color conversion or preserves PNG rows without recompression.
             if ((!image || i+1 < total) && options != null && method is "/FlateDecode" or "/Fl" or "/LZWDecode" or "/LZW")
-                data = UndoPrediction(data,options);
+                data = UndoPrediction(data,options,resolve);
         }
         return data;
 
@@ -127,9 +154,9 @@ internal sealed partial class PdfReader
         "0" => 0, "1" or null => 1, _ => throw new InvalidDataException("Invalid LZW EarlyChange.")
     };
 
-    private ReadOnlyMemory<byte> UndoPrediction(ReadOnlyMemory<byte> input,Dict options)
+    private static ReadOnlyMemory<byte> UndoPrediction(ReadOnlyMemory<byte> input,Dict options,Func<object?,object?> resolve)
     {
-        int Number(string key,int fallback) => Resolve(options.Get(key)) switch
+        int Number(string key,int fallback) => resolve(options.Get(key)) switch
         {
             null => fallback,
             string text when int.TryParse(text,out int n) && n > 0 => n,

@@ -44,7 +44,7 @@ internal sealed partial class PdfSecurity
             Padding[..(32-used)].CopyTo(padded[used..]);
             byte[]? candidate = Validate(padded);
             owner = false;
-            if (candidate == null || (permissions&16) == 0)
+            if (candidate == null || Restricted(permissions))
             {
                 MD5.HashData(padded,digest);
                 if (revision >= 3)

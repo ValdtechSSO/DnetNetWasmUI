@@ -3,9 +3,9 @@ using Dnet.Image;
 namespace Dnet.Docling;
 
 /// <summary>Rasterizes the positioned content of converted pages.</summary>
-public static class DocumentRendering
+public static partial class DocumentRendering
 {
-    private readonly record struct Mark(DocumentPaint Paint, int Index, DocumentShape? Shape, DocumentWord? Word,
+    internal readonly record struct Mark(DocumentPaint Paint, int Index, DocumentShape? Shape, DocumentWord? Word,
         DocumentBlock? Block, DocumentTransparencyGroup? Group = null);
 
     /// <summary>Renders a one-based page at the specified pixels per page unit. The optional region
@@ -18,38 +18,10 @@ public static class DocumentRendering
         return Render(document,number,document.Pages[number-1],scale,region,samples,null);
     }
 
-    internal static RenderedPage Render(DoclingDocument model, int number, DocumentPage page, double scale,
-        PageRegion? region, int sampling, Dictionary<int,IReadOnlyList<DocumentGlyph>>? alternate,byte[]? reusable = null,
-        PageRenderCache? recycleFrom = null)
+    private static readonly DocumentPaint fallback=new(int.MaxValue,1,"Normal",0);
+
+    private static List<Mark> CollectMarks(DoclingDocument model,int number,DocumentPage page)
     {
-        if (sampling is not (4 or 8 or 16)) throw new ArgumentOutOfRangeException("samples");
-        if (!(scale > 0) || !double.IsFinite(scale)) throw new ArgumentOutOfRangeException(nameof(scale));
-        int Extent(double size)
-        {
-            double pixels = Math.Ceiling(size * scale);
-            if (!(pixels is >= 1 and <= 1000000)) throw new InvalidDataException("Invalid page size.");
-            // A scale computed from a pixel limit can overshoot that limit by one ULP.
-            double nearest = Math.Round(size*scale);
-            return nearest >= 1 && Math.Abs(size*scale-nearest) < 1e-9 ? (int)nearest : (int)pixels;
-        }
-        int fullWidth = Extent(page.Width), fullHeight = Extent(page.Height);
-        var area = region ?? new PageRegion(0,0,fullWidth,fullHeight);
-        var (ox,oy,width,height) = area;
-        if (ox < 0 || oy < 0 || width < 1 || height < 1 || ox > fullWidth-width || oy > fullHeight-height)
-            throw new ArgumentOutOfRangeException(nameof(region));
-        if ((long)width*height > 16_777_216 || Math.Max(width,height) > 16384)
-            throw new InvalidOperationException("Render a smaller region.");
-        FallbackText? substitute = null;
-        // Reuse a decoded source for repeated placements. Filtering depends
-        // on the placement and is applied separately for each footprint.
-        Dictionary<DocumentImage,RgbaImage>? decoded = null;
-        int decodeCacheBytes = 8*1024*1024;
-        OutlineRaster? turned = null;
-        int length = width * height * 4;
-        if (recycleFrom != null) reusable = recycleFrom.MakeRoom(length) ?? reusable;
-        var bytes = reusable?.Length == length ? reusable : new byte[length];
-        Array.Fill(bytes, (byte)255);
-        long work = Math.Max(width,height) > 1800 ? 220000000 : 80000000;
         // Avoid repeated copies of the large Mark struct, especially for pages
         // made up of thousands of positioned cells or individual PDF glyphs.
         int capacity = page.Groups.Count*2+page.Shapes.Count+page.ArtifactWords.Count+
@@ -58,7 +30,6 @@ public static class DocumentRendering
             if (block.PageNumber == number && block.Box != null)
                 capacity = checked(capacity+(block.ImageIndex == null ? Math.Max(1,block.Words.Count) : 1));
         var marks = new List<Mark>(capacity);
-        var fallback = new DocumentPaint(int.MaxValue, 1, "Normal", 0);
         foreach (var group in page.Groups)
         {
             marks.Add(new(group.Paint, marks.Count, null, null, null, group));
@@ -89,6 +60,38 @@ public static class DocumentRendering
                 ? a.Index.CompareTo(b.Index) : a.Paint.Order.CompareTo(b.Paint.Order));
             break;
         }
+        return marks;
+    }
+
+    internal static RenderedPage Render(DoclingDocument model, int number, DocumentPage page, double scale,
+        PageRegion? region, int sampling, Dictionary<int,IReadOnlyList<DocumentGlyph>>? alternate,byte[]? reusable = null,
+        PageRenderCache? recycleFrom = null,PageScratch? pool = null,List<Mark>? prepared=null,
+        BandState? bands=null,Action? rejectedImage=null)
+    {
+        if (sampling is not (4 or 8 or 16)) throw new ArgumentOutOfRangeException("samples");
+        if (!(scale > 0) || !double.IsFinite(scale)) throw new ArgumentOutOfRangeException(nameof(scale));
+        int fullWidth=Extent(page.Width,scale),fullHeight=Extent(page.Height,scale);
+        var area = region ?? new PageRegion(0,0,fullWidth,fullHeight);
+        var (ox,oy,width,height) = area;
+        if (ox < 0 || oy < 0 || width < 1 || height < 1 || ox > fullWidth-width || oy > fullHeight-height)
+            throw new ArgumentOutOfRangeException(nameof(region));
+        if ((long)width*height > 16_777_216 || Math.Max(width,height) > 16384)
+            throw new InvalidOperationException("Render a smaller region.");
+        FallbackText? substitute = bands?.Fonts;
+        // Reuse a decoded source for repeated placements. Filtering depends
+        // on the placement and is applied separately for each footprint.
+        Dictionary<DocumentImage,RgbaImage>? decoded = null;
+        int decodeCacheBytes = 8*1024*1024;
+        OutlineRaster? turned = null;
+        int length = width * height * 4;
+        if (recycleFrom != null) reusable = recycleFrom.MakeRoom(length) ?? reusable;
+        // Without a cache, layers released by one group still serve the next group of this page.
+        pool ??= new PageScratch(64*1024*1024);
+        var bytes = reusable?.Length == length ? reusable : new byte[length];
+        Array.Fill(bytes, (byte)255);
+        long work = Math.Max(width,height) > 1800 ? 220000000 : 80000000;
+        var marks=prepared ?? CollectMarks(model,number,page);
+        bool singlePlacement=model.Images.Count>0 && marks.Count(m=>m.Block?.ImageIndex!=null)==1;
         var lastUse = new Dictionary<int, int>();
         if (page.Groups.Count != 0)
             foreach (var mark in marks)
@@ -96,18 +99,22 @@ public static class DocumentRendering
         var softMasks = new Dictionary<int, byte[]>();
         byte[]? softMask = null;
         int maskDepth = 0;
-        byte[]? mask = null, scratch = null;
+        byte[]? mask = null, scratch = null, clipTarget = null;
+        // Soft masks and shapes stay readable for the mark that retires them.
+        byte[]? retiredMask = null, retiredShape = null;
+        OutlineRaster? clipper = null;
         StrokeRaster? stroke = null;
         bool pendingStroke = false, vectorStroke = false;
         int activeClip = 0;
         bool masked = false;
+        List<RectangularClip>? rectangles=null;
         var layers = new List<(DocumentTransparencyGroup Group, byte[] Backdrop, byte[]? ParentShape)>();
         byte[]? spare = null, footprint = null;
         long layerBytes = 0;
         bool knockout = false;
         var paint = fallback;
         DocumentShape? gradient = null;
-        var raster = new OutlineRaster(width, height, scale, Spend, Blend,ox,oy,sampling);
+        var raster = new OutlineRaster(width, height, scale, Spend, Blend,ox,oy,sampling,bands?.Main);
         var vectors = new PdfStrokeRaster(raster,scale);
         void FinishStroke()
         {
@@ -120,6 +127,11 @@ public static class DocumentRendering
         {
             if (pendingStroke && (mark.Paint.Order != paint.Order || mark.Shape is not { Filled: false, Paint: not null } ||
                 (mark.Shape.Stroke != null) != vectorStroke)) FinishStroke();
+            if (bands!=null)
+            {
+                var range=bands.Bounds[mark.Index];
+                if (range!=default && (range.Bottom<oy || range.Top>oy+height)) continue;
+            }
             paint = mark.Paint;
             softMask = null;
             if (paint.SoftMask > 0)
@@ -129,6 +141,8 @@ public static class DocumentRendering
                 {
                     softMasks.Remove(paint.SoftMask);
                     layerBytes -= softMask.Length;
+                    pool.Return(retiredMask);
+                    retiredMask = softMask;
                 }
             }
             if (mark.Group is { } group)
@@ -144,17 +158,19 @@ public static class DocumentRendering
                         throw new InvalidOperationException("Transparency group memory limit.");
                     Spend(width*height);
                     layers.Add((group,bytes,footprint));
-                    footprint = trackShape ? new byte[width*height] : null;
+                    footprint = trackShape ? pool.Rent(width*height,clear:true) : null;
                     knockout = group.Knockout;
-                    bytes = spare ?? new byte[bytes.Length];
-                    if (spare != null) Array.Clear(bytes);
+                    if (spare != null) Array.Clear(spare);
+                    bytes = spare ?? pool.Rent(bytes.Length,clear:true);
                     spare = null;
                 }
                 else
                 {
                     if (layers.Count == 0 || layers[^1].Group != group) throw new InvalidDataException("Invalid group order.");
+                    pool.Return(spare);
                     spare = bytes;
-                    var sourceShape = footprint;
+                    pool.Return(retiredShape);
+                    var sourceShape = retiredShape = footprint;
                     layerBytes -= bytes.Length + (footprint?.Length ?? 0);
                     bytes = layers[^1].Backdrop;
                     footprint = layers[^1].ParentShape;
@@ -166,7 +182,7 @@ public static class DocumentRendering
                         if (lastUse.ContainsKey(group.Paint.Order))
                         {
                             Spend(width*height);
-                            var samples = new byte[width*height];
+                            var samples = pool.Rent(width*height,clear:false);
                             layerBytes += samples.Length;
                             int rgb = group.BackdropRgb;
                             int back = Luminance(rgb >> 16, (rgb >> 8) & 255, rgb & 255);
@@ -197,6 +213,11 @@ public static class DocumentRendering
             if (paint.Clip != activeClip) SelectClip(paint.Clip);
             if (mark.Shape is { } shape)
             {
+                // Initial paper is opaque white. Clipping and opacity cannot
+                // change white-on-white in normal blend mode.
+                if (mark.Index==0 && marks[0].Index==mark.Index && page.Groups.Count==0 &&
+                    shape.Filled && shape.Rgb==0xffffff && !shape.HasGradient && paint.BlendMode=="Normal")
+                    continue;
                 gradient = shape.HasGradient ? shape : null;
                 if (shape.Path is { } path)
                 {
@@ -222,7 +243,7 @@ public static class DocumentRendering
                 else
                 {
                     vectorStroke = false;
-                    stroke ??= new StrokeRaster(width,height,scale,Spend,Blend,ox,oy);
+                    stroke ??= new StrokeRaster(width,height,scale,Spend,Blend,ox,oy,pool.Rent(width*height,clear:true));
                     if (!pendingStroke) stroke.Begin(shape.StrokeWidth,shape.Rgb);
                     stroke.Line(shape.X1,shape.Y1,shape.X2,shape.Y2);
                     pendingStroke = true;
@@ -251,7 +272,7 @@ public static class DocumentRendering
                         if (word.RenderingMode is not (1 or 5))
                             raster.Draw(glyph);
                         if (word.Stroke is not { } pen) continue;
-                        stroke ??= new StrokeRaster(width,height,scale,Spend,Blend,ox,oy);
+                        stroke ??= new StrokeRaster(width,height,scale,Spend,Blend,ox,oy,pool.Rent(width*height,clear:true));
                         stroke.Begin(pen.Width,pen.Rgb);
                         glyph.Trace(stroke.Line,1/(16*scale));
                         paint = mark.Paint with { Opacity = pen.Opacity };
@@ -268,6 +289,16 @@ public static class DocumentRendering
             }
         }
         if (pendingStroke) FinishStroke();
+        // The output and the backdrops of unfinished groups stay out of the pool.
+        pool.Return(mask);
+        pool.Return(scratch);
+        pool.Return(spare);
+        pool.Return(retiredMask);
+        pool.Return(retiredShape);
+        pool.Return(stroke?.Coverage);
+        foreach (var unused in softMasks.Values) pool.Return(unused);
+        pool.EndRender();
+        if (bands!=null) bands.Fonts=substitute;
         return new(bytes,page.Rotation,area,outlinedWords,positionedWords);
 
         static int Luminance(int r, int g, int b) => (30*r + 59*g + 11*b + 50)/100;
@@ -317,20 +348,36 @@ public static class DocumentRendering
         {
             activeClip = id;
             masked = false;
+            rectangles?.Clear();
             if (id == 0) return;
             if (id < 1 || id > page.Clips.Count) throw new InvalidDataException("Invalid clipping region.");
             if (page.Clips[id-1] is { Parent: 0 } single && CoversRaster(single.Path)) return;
             masked = true;
-            mask ??= new byte[width*height];
-            var target = mask;
-            var clipper = new OutlineRaster(width, height, scale, Spend, (at, _, alpha) => target[at / 4] = (byte)alpha,ox,oy,sampling);
+            // Form widgets commonly install a small rectangular clip for
+            // each field. Never clear a page-size mask for every such widget.
+            int parent=id;
+            while (parent!=0)
+            {
+                if (parent<1 || parent>page.Clips.Count || rectangles?.Count>=32)
+                    throw new InvalidDataException("Invalid clipping region.");
+                var clip=page.Clips[parent-1];
+                if (!RectangularClip.TryCreate(clip.Path,scale,ox,oy,out var rect)) break;
+                (rectangles??=[]).Add(rect);
+                parent=clip.Parent;
+            }
+            if (parent==0) return;
+            rectangles?.Clear();
+            mask ??= pool.Rent(width*height,clear:false);
+            var target = clipTarget = mask;
+            clipper ??= new OutlineRaster(width, height, scale, Spend, (at, _, alpha) => clipTarget![at / 4] = (byte)alpha,
+                ox,oy,sampling,bands==null ? null : bands.Clip ??= new(width));
             int depth = 0;
             while (id != 0)
             {
                 if (++depth > 32 || id < 1 || id > page.Clips.Count) throw new InvalidDataException("Invalid clipping region.");
                 var clip = page.Clips[id-1];
                 Spend(mask.Length);
-                if (depth > 1) target = scratch ??= new byte[width*height];
+                if (depth > 1) target = clipTarget = scratch ??= pool.Rent(width*height,clear:false);
                 Array.Clear(target);
                 clipper.Draw(clip.Path, 0);
                 if (depth > 1)
@@ -360,7 +407,21 @@ public static class DocumentRendering
                     {
                         var raster = source.MediaType is "image/jp2" or "image/j2c"
                             ? source.DecodeJpeg2000() ?? throw new InvalidDataException() : source;
-                        original = ImageBase64.Base64ToImage(Convert.ToBase64String(raster.Bytes.Span));
+                        // Feed the codecs binary input. PNG may compact IDAT chunks
+                        // in place, so it must have a private encoded buffer.
+                        if (raster.Bytes.Span.StartsWith((ReadOnlySpan<byte>)[255,216]))
+                        {
+                            double dx=Math.Sqrt(ux*ux+uy*uy),dy=Math.Sqrt(vx*vx+vy*vy);
+                            if (raster.Bytes.Length>=65536 && singlePlacement &&
+                                ImageRaster.TryReduceJpeg(raster.Bytes,dx,dy,Spend) is { } reduced)
+                                return new(reduced,true,dx,dy,Spend);
+                            original=new JpegDecoder(raster.Bytes.ToArray()).Decode();
+                        }
+                        else if (raster.Bytes.Span.StartsWith("RIFF"u8))
+                            original=new WebPDecoder(raster.Bytes.ToArray()).Decode();
+                        else if (raster.Bytes.Span.StartsWith((ReadOnlySpan<byte>)[137,80,78,71,13,10,26,10]))
+                            original=PngDecoder.Decode(raster.Bytes.ToArray());
+                        else throw new NotSupportedException("Unsupported image format.");
                         if (original.Pixels.Length <= decodeCacheBytes && (decoded?.Count ?? 0) < 128)
                         {
                             (decoded ??= []).Add(source,original);
@@ -424,7 +485,7 @@ public static class DocumentRendering
                         Composite(((y+j)*width+x+i)*4,rgb,(alpha*coverage+127)/255,coverage);
                     }
             }
-            catch (Exception ex) when (ex is InvalidDataException or NotSupportedException or ArgumentException) { }
+            catch (Exception ex) when (ex is InvalidDataException or NotSupportedException or ArgumentException) { rejectedImage?.Invoke(); }
         }
 
         void Spend(int n)
@@ -448,10 +509,41 @@ public static class DocumentRendering
         {
             if (masked)
             {
-                coverage = (coverage * mask![at/4] + 127) / 255;
-                alpha = (alpha * mask[at/4] + 127) / 255;
+                int amount;
+                if (rectangles is { Count:>0 })
+                {
+                    int x=at/4%width,y=at/4/width;
+                    Spend(rectangles.Count);
+                    amount=255;
+                    foreach (var rect in rectangles)
+                    {
+                        amount=(amount*rect.Coverage(x,y,sampling/2)+127)/255;
+                        if (amount==0) return;
+                    }
+                }
+                else amount=mask![at/4];
+                coverage = (coverage * amount + 127) / 255;
+                alpha = (alpha * amount + 127) / 255;
             }
             if (coverage == 0) return;
+            // Normal paint over an opaque page cannot change destination alpha.
+            // Dividing the premultiplied expression by 255 gives this exact rounding.
+            if (layers.Count==0 && softMask==null && paint.Opacity==1 && paint.BlendMode=="Normal")
+            {
+                int backAlpha=255-alpha;
+                bytes[at]=(byte)(((rgb>>16&255)*alpha+bytes[at]*backAlpha+127)/255);
+                bytes[at+1]=(byte)(((rgb>>8&255)*alpha+bytes[at+1]*backAlpha+127)/255);
+                bytes[at+2]=(byte)(((rgb&255)*alpha+bytes[at+2]*backAlpha+127)/255);
+                return;
+            }
+            // AIS changes the shape removed from earlier siblings, not the
+            // source alpha. Preserve that distinction through nested groups.
+            if (paint.AlphaIsShape && (knockout || footprint!=null))
+            {
+                coverage=(int)Math.Round(coverage*paint.Opacity,MidpointRounding.AwayFromZero);
+                if (softMask!=null) coverage=(coverage*softMask[at/4]+127)/255;
+                if (coverage==0) return;
+            }
             if (footprint != null)
                 footprint[at/4] = (byte)(coverage + (footprint[at/4]*(255-coverage)+127)/255);
             alpha = (int)Math.Round(alpha * paint.Opacity, MidpointRounding.AwayFromZero);

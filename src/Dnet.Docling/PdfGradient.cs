@@ -109,7 +109,7 @@ internal sealed partial class PdfReader
             return gradient with
             {
                 Opacity = Resolve(settings.Get("/ca")) is string alpha ? Math.Clamp(Num(alpha),0,1) : null,
-                Mode = Resolve(settings.Get("/BM")) is string mode && SupportedMode(mode) ? mode[1..] : null
+                Mode = BlendMode(settings.Get("/BM"))
             };
         }
         return Shading(scope,dict,inv,intent);

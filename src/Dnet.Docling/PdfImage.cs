@@ -270,6 +270,36 @@ internal static class PdfImage
         return png;
     }
 
+    // ZLibStream can split a single deflate stream over consecutive IDAT
+    // chunks. No full-size encoded buffer or seekable destination required.
+    private sealed class IdatStream(Stream output) : Stream
+    {
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            if (!buffer.IsEmpty) Chunk(output,"IDAT"u8,buffer);
+        }
+
+        public override void Write(byte[] buffer,int offset,int count) => Write(buffer.AsSpan(offset,count));
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() => output.Flush();
+        public override int Read(byte[] buffer,int offset,int count) => throw new NotSupportedException();
+        public override long Seek(long offset,SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+    }
+
+    internal static void WritePagePng(Stream output,int width,int height,Action<Stream> writeScanlines,bool gray=false)
+    {
+        PngHeader(output,width,height,gray ? (byte)0 : (byte)6);
+        using (var chunks=new IdatStream(output))
+        using (var z=new ZLibStream(chunks,CompressionLevel.Optimal))
+            writeScanlines(z);
+        Chunk(output,"IEND"u8,[]);
+    }
+
     private static void PngHeader(Stream output,int width,int height,byte colorType)
     {
         output.Write([137, 80, 78, 71, 13, 10, 26, 10]);

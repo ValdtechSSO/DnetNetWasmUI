@@ -1,4 +1,5 @@
 using Dnet.Image;
+using Dnet.Image.Animation;
 using Dnet.Image.Drawing;
 using Dnet.Image.Scene;
 using Dnet.Image.Vector;
@@ -13,6 +14,77 @@ public sealed class ImageSceneTests
     {
         var p = image.Pixels[(4 * (y * image.Width + x))..];
         return new(p[0], p[1], p[2], p[3]);
+    }
+
+    private const string IsolatedSvg = "<svg width='24' height='16'><defs><mask id='m'><rect width='24' height='16' fill='#808080'/></mask>" +
+        "<filter id='f'><feDropShadow dx='1' dy='1' stdDeviation='1'/></filter></defs><rect width='24' height='16' fill='red'/>" +
+        "<g opacity='.5'><circle cx='8' cy='8' r='6' fill='blue'/></g><g mask='url(#m)' opacity='.9'><rect x='12' width='10' height='10' fill='lime'/></g>" +
+        "<g filter='url(#f)'><rect x='3' y='10' width='8' height='4' fill='white'/></g></svg>";
+    private const string IsolatedLottie = """
+        {"fr":10,"ip":0,"op":20,"w":32,"h":32,"layers":[
+          {"ty":4,"ks":{"o":{"k":50},"p":{"k":[16,16]}},
+           "masksProperties":[{"mode":"a","o":{"k":100},"pt":{"k":{"c":true,"v":[[-6,-6],[6,-6],[6,6],[-6,6]],"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]]}}}],
+           "shapes":[{"ty":"gr","it":[{"ty":"el","s":{"k":[20,20]}},{"ty":"fl","c":{"k":[1,0,0,1]}}]}]},
+          {"ty":1,"sc":"#0000ff","sw":32,"sh":32}]}
+        """;
+
+    [Fact]
+    public void A_render_belongs_to_its_caller_and_never_changes_the_scene_or_a_later_render()
+    {
+        var recorder = new SceneRecorder(16, 16);
+        recorder.FillRectangle(0, 0, 16, 16, Blue);
+        recorder.DrawImage(new RgbaImage([255, 0, 0, 255], 1, 1), 3, 3);
+        var scene = recorder.Finish();
+        var svg = SvgDocument.Parse(IsolatedSvg);
+        var frame = LottieAnimation.Parse(IsolatedLottie).Frame(3);
+        var stack = new SceneLayers(16, 16);
+        stack.Add(new SceneLayer(scene) { Opacity = 128 });
+        // Isolated SVG groups, Lottie layers and flattened stacks record the rasters they render.
+        foreach (var render in new Func<RgbaImage>[] { scene.Render, svg.Render, () => svg.Render(48, 32), svg.ToScene().Render,
+            frame.Render, () => stack.Finish().Render() })
+        {
+            var first = render();
+            var expected = first.Pixels.ToArray();
+            Assert.Contains(expected, v => v != 0);
+            Channels.Invert(first);
+            Assert.NotEqual(expected, first.Pixels.ToArray());
+            Assert.Equal(expected, render().Pixels.ToArray());
+        }
+    }
+
+    [Fact]
+    public void An_unblurred_drop_shadow_keeps_the_colours_of_its_graphic()
+    {
+        // A zero deviation makes the shadow from the graphic itself, which is then drawn over it.
+        var image = SvgDocument.Parse("<svg width='16' height='16'><defs><filter id='f'>" +
+            "<feDropShadow dx='3' dy='3' stdDeviation='0' flood-color='black'/></filter></defs>" +
+            "<g filter='url(#f)'><rect x='2' y='2' width='6' height='6' fill='lime'/></g></svg>").Render();
+        Assert.Equal(new Rgba(0, 255, 0, 255), Pixel(image, 4, 4));
+        Assert.Equal(new Rgba(0, 0, 0, 255), Pixel(image, 9, 9));
+        Assert.Equal(default, Pixel(image, 13, 13));
+    }
+
+    [Fact]
+    public void A_render_allocates_its_surface_once()
+    {
+        const int surface = 128 * 128 * 4;
+        var recorder = new SceneRecorder(128, 128);
+        recorder.FillRectangle(0, 0, 128, 128, Red);
+        var scene = recorder.Finish();
+        scene.Render();
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        scene.Render();
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        // A snapshot of the canvas would be a second surface.
+        Assert.InRange(bytes, surface, surface * 3 / 2);
+
+        // One isolated layer with a mask: the frame, the layer and the mask, but no copies of them.
+        var animation = LottieAnimation.Parse(IsolatedLottie.Replace("\"w\":32,\"h\":32", "\"w\":128,\"h\":128"));
+        animation.Frame(1).Render();
+        before = GC.GetAllocatedBytesForCurrentThread();
+        animation.Frame(2).Render();
+        bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.InRange(bytes, 3 * surface, 4 * surface);
     }
 
     [Fact]

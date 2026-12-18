@@ -6,9 +6,20 @@
       "type": "chrome",
       "request": "launch",
       "url": "http://127.0.0.1:8765/",
+      "urlFilter": "http://127.0.0.1:8765/*",
+      "runtimeArgs": ["about:blank", "http://127.0.0.1:8770/"],
       "webRoot": "${workspaceFolder}/samples/Dnet.NetWasm.Showcase/bin/Release/net10.0-netwasm/publish",
       "preLaunchTask": "samples: publish and serve",
       "postDebugTask": "samples: stop"
+    },
+    {
+      "name": "DnetPdfLab",
+      "type": "chrome",
+      "request": "launch",
+      "url": "http://127.0.0.1:8770/",
+      "webRoot": "${workspaceFolder}/samples/DnetPdfLab/bin/Release/net10.0-netwasm/publish",
+      "preLaunchTask": "DnetPdfLab: publish and serve",
+      "postDebugTask": "DnetPdfLab: stop"
     }
   ]
 }

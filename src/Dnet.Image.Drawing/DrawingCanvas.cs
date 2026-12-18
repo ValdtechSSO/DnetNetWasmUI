@@ -56,6 +56,18 @@ public sealed partial class DrawingCanvas
         return RgbaImage.TakeOwnership(bytes, Width, Height);
     }
 
+    // For an 8-bit canvas that is dropped after drawing. The caller receives the pixel array
+    // itself instead of a copy, so nothing may draw on this canvas afterwards.
+    internal byte[] ReleasePixels() =>
+        wide == null ? pixels : throw new InvalidOperationException("Expected an 8-bit canvas.");
+
+    // The image adopts the pixels of a canvas that is dropped after drawing.
+    internal RgbaImage Release() => RgbaImage.TakeOwnership(ReleasePixels(), Width, Height);
+
+    // Writable pixels of an image that the caller created and that nothing else can reach yet.
+    // A layer is finished in this array instead of in a copy of it.
+    internal static byte[] PixelsOf(RgbaImage owned) => owned.Buffer;
+
     /// <summary>Copy all channels at 16 bits, expanding an 8-bit surface when necessary.</summary>
     public ushort[] Snapshot16()
     {

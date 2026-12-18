@@ -72,6 +72,36 @@ public class ImageNextTests
     }
 
     [Fact]
+    public void A_parsed_composition_keeps_the_reading_rules_of_its_json()
+    {
+        static string Solid(string head, string layer = "\"sc\":\"#ff0000\"") =>
+            "{\"fr\":30,\"ip\":0,\"op\":10," + head + ",\"layers\":[{\"ty\":1," + layer + ",\"sw\":8,\"sh\":8}]}";
+        static string Ellipse(string size, string colour = "[1,0,0,1]") =>
+            "{\"fr\":30,\"ip\":0,\"op\":10,\"w\":16,\"h\":16,\"layers\":[{\"ty\":4,\"ks\":{\"p\":{\"k\":[8,8]}},\"shapes\":[" +
+            "{\"ty\":\"el\",\"s\":{\"k\":" + size + "}},{\"ty\":\"fl\",\"c\":{\"k\":" + colour + "}}]}]}";
+        // The last of two members with one name wins, also when the name is written with an escape.
+        Assert.Equal(16, LottieAnimation.Parse(Solid("\"w\":8,\"w\":16,\"h\":8")).Width);
+        Assert.Equal(24, LottieAnimation.Parse(Solid("\"w\":8,\"\\u0077\":24,\"h\":8")).Width);
+        var green = LottieAnimation.Parse(Solid("\"w\":8,\"h\":8", "\"sc\":\"#ff0000\",\"sc\":\"#00ff00\"")).Frame(0).Render();
+        Assert.Equal(new byte[] { 0, 255, 0, 255 }, green.Pixels[..4].ToArray());
+        // A size must be spelled as an integer, while animated values accept any spelling of a number.
+        Assert.Throws<FormatException>(() => LottieAnimation.Parse(Solid("\"w\":8.0,\"h\":8")));
+        Assert.Throws<FormatException>(() => LottieAnimation.Parse(Solid("\"w\":8e0,\"h\":8")));
+        var plain = LottieAnimation.Parse(Ellipse("[12,6]")).Frame(0).Render().Pixels.ToArray();
+        Assert.Contains((byte)255, plain);
+        foreach (string size in new[] { "[12.0,6]", "[1.2e1,6.0]", "[12,6,null]", "[12,6,\"z\"]" })
+            Assert.Equal(plain, LottieAnimation.Parse(Ellipse(size)).Frame(0).Render().Pixels.ToArray());
+        // A value is checked when a frame reads it, not when the composition is parsed.
+        foreach (string colour in new[] { "[1,0,\"x\",1]", "[1,null,0,1]", "[1,0,1e999,1]", "[1,0]", "{}" })
+            Assert.Throws<FormatException>(() => LottieAnimation.Parse(Ellipse("[12,6]", colour)).Frame(0));
+        Assert.Throws<FormatException>(() => LottieAnimation.Parse(Ellipse("[\"a\",6]")).Frame(0));
+        // Text that cannot be decoded fails only if it is used.
+        Assert.Equal(8, LottieAnimation.Parse(Solid("\"w\":8,\"h\":8,\"nm\":\"\\ud800\"")).Width);
+        var broken = LottieAnimation.Parse(Solid("\"w\":8,\"h\":8", "\"sc\":\"\\ud800\""));
+        Assert.Throws<InvalidOperationException>(() => broken.Frame(0));
+    }
+
+    [Fact]
     public void Spatial_control_points_and_morphs_are_sampled_at_fractional_frames()
     {
         var clip = LottieAnimation.Parse("""

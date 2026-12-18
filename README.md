@@ -160,12 +160,13 @@ does.
 Open the folder and install the recommended C# extensions (`.vscode/extensions.json`; for `.nwui` highlighting, NetWasm.UI's
 `nwui.vsix` from its releases).
 
-- **Run and Debug (F5)** has one entry, **Ejecutar todo**. It publishes all five apps in Release, builds the local
-  packages for the examples and opens [Showcase](http://127.0.0.1:8765/) in Chrome with the JavaScript debugger.
+- **Run and Debug (F5)** offers **Ejecutar todo** and **DnetPdfLab**. The first publishes all six apps in Release, builds the local
+  packages for the examples and opens [Showcase](http://127.0.0.1:8765/) and [DnetPdfLab](http://127.0.0.1:8770/) in Chrome.
+  The debugger targets Showcase. Choose **DnetPdfLab** to publish, serve and debug only the PDF editor.
   The terminal also links to the [guide examples](http://127.0.0.1:8766/), [Trace Viewer](http://127.0.0.1:8767/),
-  [DnetImageLab](http://127.0.0.1:8768/) and [DnetDocLab](http://127.0.0.1:8769/). The first AOT build can take a few minutes.
-  [DnetDocLab](samples/DnetDocLab/README.md) starts automatically with the other samples.
-  You can also start all five from the repository root with `python3 -B tools/e2e/run_samples.py`.
+  [DnetImageLab](http://127.0.0.1:8768/), [DnetDocLab](http://127.0.0.1:8769/) and [DnetPdfLab](http://127.0.0.1:8770/). The first AOT build can take a few minutes.
+  [DnetDocLab](samples/DnetDocLab/README.md) and [DnetPdfLab](samples/DnetPdfLab/README.md) start with the other samples.
+  You can also start all six from the repository root with `python3 -B tools/e2e/run_samples.py`.
 
   F5 reuses servers already serving the same folders. If a reused server exits, the task takes over its
   port within two seconds of it becoming free. Stopping debugging stops only the servers started by F5.
@@ -192,6 +193,7 @@ The showcase runs at https://datalnet.com/netwasm/, next to the Dnet.Blazor samp
   `deploy-blazor-components`.
 - In DnetWebProxy, `route-dnetnetwasmui-showcase` sends `datalnet.com/netwasm/*` to `192.168.0.79:80` without changing the path.
   Deploy the container before that proxy change.
+- [DnetPdfLab](samples/DnetPdfLab/README.md) uses [Dnet.Pdf](src/Dnet.Pdf/README.md) for local PDF editing, assembly and export. See the [PDF ledger](docs/pdf/ledger.md) for coverage.
 - [DnetImageLab](samples/DnetImageLab/README.md) compares [Photon 0.3.3 rebuilt with SIMD](samples/DnetImageLab/SIMD.md) in Rust and Dnet.Image in C# with NetWasm SIMD side by side.
 - [Optional Dnet.Image packages](docs/image-extensions.md) add drawing, typography, advanced processing, modern codecs, colour conversion, reusable scenes, SVG, PDF and WebGPU filters independently.
   It has its own publish under `/netwasm/dnet-image-lab/`. Run it locally on port 8768. Its reference WASM stays separate from the editor.

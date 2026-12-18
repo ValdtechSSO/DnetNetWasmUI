@@ -11,10 +11,12 @@ internal sealed class PagePaint
 {
     public readonly List<DocumentClip> Clips = [];
     public readonly List<DocumentTransparencyGroup> Groups = [];
+    internal List<DocumentWord>? DisplayWords;
+    internal int DisplayRuns;
     private int sequence;
     public DocumentPaint Next(PdfText.TextState state, bool stroke = false) =>
         new(++sequence, stroke ? state.StrokeAlpha : state.FillAlpha, state.Mode, state.Clip)
-        { SoftMask = state.SoftMask };
+        { SoftMask = state.SoftMask, AlphaIsShape = state.AlphaIsShape };
 
     public void Intersect(ref PdfText.TextState state, DocumentPath region)
     {

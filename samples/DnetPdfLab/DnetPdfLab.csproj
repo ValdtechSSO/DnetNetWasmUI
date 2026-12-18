@@ -1,0 +1,45 @@
+<Project Sdk="NetWasm.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-netwasm</TargetFramework>
+    <OutputType>JsModule</OutputType>
+    <NetWasmJavaScriptHosts>page</NetWasmJavaScriptHosts>
+    <NetWasmGarbageCollector>NetWasm</NetWasmGarbageCollector>
+    <NetWasmTypeNames>false</NetWasmTypeNames>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IsPackable>false</IsPackable>
+    <PdfOcrAssets Condition="Exists('../../node_modules/tesseract.js/dist/tesseract.esm.min.js') And Exists('../../node_modules/@tesseract.js-data/spa/4.0.0_best_int/spa.traineddata.gz') And Exists('../../node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz')">true</PdfOcrAssets>
+    <DefineConstants Condition="'$(PdfOcrAssets)' == 'true'">$(DefineConstants);PDF_OCR_ASSETS</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="Scripts/**/*.cs" />
+    <ProjectReference Include="Scripts/PdfScripts.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="../../src/Dnet.Pdf.Rendering/Dnet.Pdf.Rendering.csproj" />
+    <Content Include="../../src/Dnet.Pdf.Rendering/local-ocr.mjs" Link="local-ocr.mjs" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../src/Dnet.Docling.Rendering/LiberationSansRegular.ttf;../../src/Dnet.Docling.Rendering/Liberation-LICENSE.txt"
+             Link="ocr/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    <!-- The Lab renders DnetButton markup and loads its unmodified component stylesheet. -->
+    <Content Include="../../src/Dnet.NetWasm/Components/Button/dnet-button.css" Link="dnet-button.css" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="wwwroot/**" Link="%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <!-- npm ci supplies optional offline OCR assets. The PDF packages remain independent of JavaScript. -->
+  <ItemGroup Condition="'$(PdfOcrAssets)' == 'true'">
+    <Content Include="../../src/Dnet.Pdf.Rendering/ocr-worker.js" Link="ocr/ocr-worker.js" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../node_modules/tesseract.js/dist/tesseract.esm.min.js;../../node_modules/tesseract.js/dist/worker.min.js;../../node_modules/tesseract.js/dist/*.LICENSE.txt;../../node_modules/tesseract.js-core/*-lstm.wasm.js;../../node_modules/@tesseract.js-data/*/4.0.0_best_int/*.traineddata.gz"
+             Link="ocr/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../node_modules/tesseract.js-core/LICENSE" Link="ocr/LICENSE-core" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../node_modules/tesseract.js/LICENSE.md" Link="ocr/LICENSE.md" CopyToPublishDirectory="PreserveNewest" Condition="Exists('../../node_modules/tesseract.js/LICENSE.md')" />
+  </ItemGroup>
+  <Target Name="PublishScriptHost" AfterTargets="Publish">
+    <PropertyGroup>
+      <_ScriptOutput>$([System.IO.Path]::GetFullPath('$(IntermediateOutputPath)', '$(MSBuildProjectDirectory)'))/script-host/</_ScriptOutput>
+    </PropertyGroup>
+    <MSBuild Projects="Scripts/PdfScripts.csproj" Targets="Publish"
+             Properties="Configuration=$(Configuration);PublishDir=$(_ScriptOutput)" />
+    <!-- Serve only the worker's browser assets. Keep host config and build manifests private. -->
+    <ItemGroup>
+      <_ScriptAssets Include="$(_ScriptOutput)wwwroot/_framework/*" />
+    </ItemGroup>
+    <Error Condition="!Exists('$(_ScriptOutput)wwwroot/_framework/dotnet.js')" Text="Missing PDF script runtime." />
+    <Copy SourceFiles="@(_ScriptAssets)" DestinationFolder="$(PublishDir)scripts/_framework" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

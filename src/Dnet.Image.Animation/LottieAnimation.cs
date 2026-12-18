@@ -3,7 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Dnet.Image.Drawing;
 using Dnet.Image.Scene;
-using J = System.Text.Json.JsonElement;
+using J = Dnet.Image.Animation.LottieValue;
 
 namespace Dnet.Image.Animation;
 
@@ -58,7 +58,7 @@ public sealed partial class LottieAnimation
         End = Read(root,"op");
         if (FrameRate is < .001 or > 1000 || End <= Start || End-Start > 1000000)
             throw new FormatException("Invalid frame range.");
-        layers = Require(root,"layers").Clone();
+        layers = Require(root,"layers");
         if (layers.GetArrayLength() > 512) throw new InvalidDataException("Too many layers.");
         int budget = 10000;
         void Validate(J items, int depth)
@@ -79,7 +79,7 @@ public sealed partial class LottieAnimation
             foreach (var asset in assets.EnumerateArray())
             {
                 if (Missing(Get(asset,"layers"))) continue;
-                if (compositions.Count >= 512 || !compositions.TryAdd(Identifier(asset,"id"),asset.Clone()))
+                if (compositions.Count >= 512 || !compositions.TryAdd(Identifier(asset,"id"),asset))
                     throw new InvalidDataException("Duplicate or excessive precompositions.");
             }
         int layerBudget = 512;
@@ -122,7 +122,7 @@ public sealed partial class LottieAnimation
         ArgumentNullException.ThrowIfNull(json);
         if (json.Length > 4_000_000) throw new InvalidDataException("Animation exceeds input budget.");
         using var document = JsonDocument.Parse(json);
-        return new LottieAnimation(document.RootElement);
+        return new LottieAnimation(LottieValue.From(document.RootElement));
     }
 
     /// <summary>Sample elapsed seconds relative to the in point. Playback loops by default.</summary>

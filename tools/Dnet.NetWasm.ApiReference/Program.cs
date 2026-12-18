@@ -29,6 +29,12 @@ var root = FindRoot();
 var check = args.Contains("--check");
 var assemblies = new (string Name, string Path, string Note)[]
 {
+    ("Dnet.Pdf", "src/Dnet.Pdf/bin/Release/net10.0/Dnet.Pdf.dll",
+        "Managed PDF editing and writing for .NET and NetWasm."),
+    ("Dnet.Pdf.Jint", "src/Dnet.Pdf.Jint/bin/Release/net10.0/Dnet.Pdf.Jint.dll",
+        "Opt-in managed ECMAScript interpreter for reviewed PDF form actions."),
+    ("Dnet.Pdf.Rendering", "src/Dnet.Pdf.Rendering/bin/Release/net10.0/Dnet.Pdf.Rendering.dll",
+        "Managed PDF rendering and scan processing for .NET and NetWasm."),
     ("Dnet.Docling", "src/Dnet.Docling/bin/Release/net10.0/Dnet.Docling.dll",
         "Local document conversion and chunking for .NET and NetWasm (proof of concept)."),
     ("Dnet.Docling.Rendering", "src/Dnet.Docling.Rendering/bin/Release/net10.0/Dnet.Docling.Rendering.dll",

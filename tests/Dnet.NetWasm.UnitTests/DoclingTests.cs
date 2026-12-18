@@ -402,12 +402,15 @@ public sealed class DoclingTests
         Assert.Equal(40, word.Box.Right);
     }
 
-    [Fact]
-    public void Pdf_cid_widths_track_glyphs_before_unicode_expansion()
+    [Theory]
+    [InlineData("1 [600 200] 3 4 800")]
+    [InlineData("3 4 800 1 [600 200]")]
+    [InlineData("3 [800] 1 [600] 4 [800] 2 [200]")]
+    public void Pdf_cid_widths_track_glyphs_before_unicode_expansion(string widths)
     {
-        const string font = """
+        string font = $"""
             << /Subtype /Type0 /Encoding /Identity-H /ToUnicode 9 0 R
-               /DescendantFonts [<< /DW 300 /W [1 [600 200] 3 4 800] >>] >>
+               /DescendantFonts [<< /DW 300 /W [{widths}] >>] >>
             """;
         const string cmap = "5 beginbfchar <0001> <FB01> <0002> <0020> <0003> <0041> <0004> <0042> <0005> <0043> endbfchar";
         var doc = DocumentConverter.Convert(Pdf("", "BT /F1 10 Tf 1 0 0 1 20 750 Tm <00010002000300040005> Tj ET", "", cmap, font), "cid.pdf");
@@ -416,6 +419,23 @@ public sealed class DoclingTests
         Assert.Equal(26, row.Words[0].Box.Right, 4);
         Assert.Equal(28, row.Words[1].Box.Left, 4);
         Assert.Equal(47, row.Words[1].Box.Right, 4);
+    }
+
+    [Theory]
+    [InlineData("/W [4 [600] 1 4 500]")]
+    [InlineData("/W [2 [300] 2 [300]]")]
+    [InlineData("/W [3 1 500]")]
+    [InlineData("/W [65535 [500 500]]")]
+    [InlineData("/W2 [3 4 -1000 500 880 2 [-1100 500 880 -1200 500 880]]")]
+    [InlineData("/W2 [1 [-1000 500]]")]
+    public void Pdf_cid_metrics_reject_overlaps_and_invalid_bounds(string metrics)
+    {
+        string font = $"""
+            << /Subtype /Type0 /Encoding /Identity-V /ToUnicode 9 0 R
+               /DescendantFonts [<< {metrics} >>] >>
+            """;
+        var source = Pdf("", "BT /F1 10 Tf <0001> Tj ET", "", "1 beginbfchar <0001> <0041> endbfchar", font);
+        Assert.Throws<InvalidDataException>(()=>DocumentConverter.Convert(source,"bad-widths.pdf"));
     }
 
     [Fact]
@@ -492,6 +512,31 @@ public sealed class DoclingTests
         const string map = "1 begincodespacerange <0000> <FFFF> endcodespacerange 1 beginbfrange <41> <43> <0041> endbfrange";
         var doc = DocumentConverter.Convert(Pdf("", "BT /F1 12 Tf (ABC) Tj ET", "", map), "generic.pdf");
         Assert.Equal("ABC", doc.ToMarkdown());
+    }
+
+    [Theory]
+    [InlineData("3", "<0020> <0020>", "A B")]
+    [InlineData("4", "<0020> <0020> <20> <0058>", "AXB")]
+    [InlineData("4", "<20> <0058> <0020> <0020>", "AXB")]
+    public void Pdf_simple_fonts_keep_byte_boundaries_with_zero_padded_unicode_keys(string count,string middle,string expected)
+    {
+        string map = "1 begincodespacerange <0000> <FFFF> endcodespacerange " +
+            $"{count} beginbfchar <01> <0041> {middle} <02> <0042> endbfchar";
+        const string font = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode 9 0 R >>";
+        var doc = DocumentConverter.Convert(Pdf("", "BT /F1 12 Tf <012002> Tj ET", "", map,font), "padded.pdf");
+        Assert.Equal(expected,doc.ToMarkdown());
+    }
+
+    [Fact]
+    public void Pdf_does_not_require_unicode_until_a_composite_font_shows_text()
+    {
+        static byte[] Source(string content) => Pdf("",content,"",
+            resources:"/Font << /Unused 10 0 R /F1 8 0 R >>",
+            extraObjects:["<< /Subtype /Type0 /Encoding /Identity-H >>"]);
+        var scoped = Source("BT /F1 12 Tf ET q /Unused 10 Tf Q BT (restored) Tj ET");
+        Assert.Equal("restored", DocumentConverter.Convert(scoped,"scoped.pdf").ToMarkdown());
+        var used = Source("BT /Unused 10 Tf <0001> Tj ET");
+        Assert.Throws<NotSupportedException>(()=>DocumentConverter.Convert(used,"used.pdf"));
     }
 
     [Fact]
@@ -2140,12 +2185,14 @@ public sealed class DoclingTests
         Assert.Equal((16d,92d,true,false),word.Glyphs[1].GetPoint(0));
     }
 
-    [Fact]
-    public void Vertical_identity_uses_vertical_origins_and_advances()
+    [Theory]
+    [InlineData("1 [-1500 500 880]")]
+    [InlineData("2 3 -1000 500 880 1 [-1500 500 880]")]
+    public void Vertical_identity_uses_vertical_origins_and_advances(string metrics)
     {
-        const string font = """
+        string font = $"""
             << /Subtype /Type0 /Encoding /Identity-V /ToUnicode 9 0 R
-              /DescendantFonts [<< /Subtype /CIDFontType2 /DW 1000 /W2 [1 [-1500 500 880]] >>] >>
+              /DescendantFonts [<< /Subtype /CIDFontType2 /DW 1000 /W2 [{metrics}] >>] >>
             """;
         var d = DocumentConverter.Convert(Pdf("","BT /F1 10 Tf 100 700 Td <00010002> Tj ET","",
             "2 beginbfchar <0001> <65E5> <0002> <672C> endbfchar",font), "vertical.pdf");
@@ -2260,6 +2307,26 @@ public sealed class DoclingTests
         Assert.Equal(BlockKind.Table,table.Kind);
         Assert.Equal(["First","","10"],table.Rows[1]);
         Assert.Equal(8,table.Words.Count);
+    }
+
+    [Theory]
+    [InlineData("<FEFF200B>", "\u200B")]
+    [InlineData("(Accessible label)", "Accessible label")]
+    public void ActualText_on_whitespace_preserves_logical_text_without_painting_it(string actual, string expected)
+    {
+        const string visible = "BT /F1 12 Tf 20 640 Td (Visible) Tj ET";
+        string span = $"BT /Span << /ActualText {actual} >> BDC /F1 12 Tf 1 0 0 1 40 700 Tm ( ) Tj EMC ET\n";
+        var bytes = Pdf("", span + visible, "");
+        var doc = DocumentConverter.Convert(bytes, "accessible.pdf");
+        var logical = Assert.Single(doc.Blocks, b => b.Text == expected);
+        Assert.Empty(logical.Words);
+        Assert.Equal(new DocumentBox(40, 92, 40, 92), logical.Box);
+        Assert.Equal("Visible", Assert.Single(doc.Blocks.SelectMany(b => b.Words)).Text);
+        var control = new Dnet.Pdf.Rendering.PdfPreview(Pdf("", visible, "")).Render(0);
+        var preview = new Dnet.Pdf.Rendering.PdfPreview(bytes);
+        Assert.Equal(control.ToPng(), preview.Render(0).ToPng());
+        var saved = Dnet.Pdf.PdfDocument.Open(bytes).Save();
+        Assert.Equal(control.ToPng(), new Dnet.Pdf.Rendering.PdfPreview(saved).Render(0).ToPng());
     }
 
     [Fact]
@@ -4400,6 +4467,48 @@ public sealed class DoclingTests
         Assert.Equal(edge,Draw(full+partial,background));
         Assert.Equal(edge,Draw(full,background.Replace("0 0 m","0.5 0 m").Replace("0 792 l","0.5 792 l")));
         Assert.Equal(opaque,Draw(full,"1 0 0 rg 0 0 4 3 re f "+background));
+    }
+
+    [Fact]
+    public void Cache_reuses_working_buffers_without_carrying_pixels_between_pages()
+    {
+        static string Form(string box, string group, string resources, string content) =>
+            $"<< /Subtype /Form /BBox [{box}] /Group << /S /Transparency {group} >> {resources} /Length {content.Length} >>\nstream\n{content}\nendstream";
+        static string Page(int shift) => $"""
+            q 60 {300+shift} 300 200 re W n 0.2 0.6 0.9 rg 0 0 612 792 re f Q
+            q 1 0 0 1 {80+shift} 420 cm /Knock Do Q
+            q /Shade gs 0.1 0.5 0.3 rg 60 100 480 240 re f Q
+            BT /F1 40 Tf 1 Tr 0.8 0 0 RG 2 w 60 {260-shift} Td (Stroked) Tj ET
+            """;
+        const string discs = "1 0 0 rg 20 20 110 110 re f 0 0 1 rg 70 70 110 110 re f";
+        var doc = DocumentConverter.Convert(Pdf(Page(40),Page(0),"",
+            resources: "/ExtGState << /Half << /ca .5 >> /Shade << /SMask << /S /Luminosity /G 12 0 R >> >> >> /XObject << /Knock 11 0 R >>",
+            extraObjects: [
+                Form("0 0 200 200","/I true","",discs),
+                Form("0 0 200 200","/K true","/Resources << /XObject << /Discs 10 0 R >> /ExtGState << /Half << /ca .5 >> >> >>",
+                    "0.9 0.8 0.1 rg 10 10 150 150 re f /Half gs /Discs Do q 1 0 0 1 40 40 cm /Discs Do Q"),
+                Form("0 0 612 792","/CS /DeviceGray","","0.2 g 0 0 612 792 re f 1 g 100 120 400 200 re f")]),"layers.pdf");
+        Assert.All(doc.Pages,page => Assert.True(page.Groups.Count >= 4 && page.Clips.Count != 0));
+
+        // Each combination is a separate cache entry, so every call renders with the arrays of the previous page.
+        (int Page,int Samples)[] renders = [(1,8),(2,8),(1,4),(2,4),(1,16),(2,16)];
+        long Run(PageRenderCache? cache,List<RenderedPage> pages)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            foreach (var (page,samples) in renders)
+            {
+                pages.Add(cache?.RenderPage(page,samples:samples) ?? doc.RenderPage(page,samples:samples));
+            }
+            return GC.GetAllocatedBytesForCurrentThread()-before;
+        }
+        Run(null,[]);
+        List<RenderedPage> direct = [], cached = [];
+        long directBytes = Run(null,direct);
+        long cachedBytes = Run(new PageRenderCache(doc,3*612*792*4),cached);
+        for (int i = 0; i < renders.Length; i++) Assert.True(direct[i].Pixels.SequenceEqual(cached[i].Pixels));
+        Assert.False(direct[0].Pixels.SequenceEqual(direct[1].Pixels));
+        // The six rasters take 11.6 MiB. Layers, shapes and masks add 30 MiB to the direct renders.
+        Assert.InRange(cachedBytes,1,directBytes/2);
     }
 
     [Fact]

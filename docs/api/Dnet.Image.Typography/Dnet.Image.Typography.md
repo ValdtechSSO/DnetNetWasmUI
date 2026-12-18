@@ -22,7 +22,7 @@ A TrueType design axis, expressed in unnormalized design units.
 public sealed class FontFace
 ```
 
-A reusable immutable font with horizontal metrics and TrueType outlines.
+A reusable immutable font with horizontal metrics and TrueType outlines. Each face keeps up to 2 MiB of glyph coverage from recent text for later draws.
 
 - `public ReadOnlySpan<FontAxis> Axes { get; }`: Available design axes in the font's axis order.
 - `public static FontFace Default { get; }`: The regular Roboto face embedded in the Dnet.Image core.

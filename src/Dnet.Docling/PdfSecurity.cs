@@ -12,7 +12,7 @@ internal sealed partial class PdfSecurity : IPdfDecryption
 {
     private enum Cipher { Identity, Rc4, Aes128, Aes256 }
     private readonly Cipher strings, streams, embedded;
-    private readonly bool metadata;
+    private readonly bool metadata,editable;
     private readonly byte[] key;
     private readonly Aes aes = Aes.Create();
 
@@ -20,11 +20,12 @@ internal sealed partial class PdfSecurity : IPdfDecryption
     private static InvalidDataException Invalid() => new("Invalid encrypted PDF data.");
     private static UnauthorizedAccessException Rejected() => new("PDF password was not accepted.");
 
-    internal PdfSecurity(Dict security,Func<ReadOnlyMemory<byte>,byte[]?> unwrap)
+    internal PdfSecurity(Dict security,Func<ReadOnlyMemory<byte>,byte[]?> unwrap,bool editing=false)
     {
         byte[]? payload = null;
         try
         {
+            editable=editing;
             if (security.Get("/Filter") is not "/Adobe.PubSec" || security.Get("/SubFilter") is not "/adbe.pkcs7.s5" ||
                 security.Get("/V") is not "5" || security.Get("/StmF") is not string filter || filter == "/Identity" ||
                 !Equals(filter,security.Get("/StrF")) || security.ContainsKey("/EFF") && !Equals(filter,security.Get("/EFF")) ||
@@ -43,7 +44,10 @@ internal sealed partial class PdfSecurity : IPdfDecryption
             }
             if (payload == null) throw new UnauthorizedAccessException("No matching PDF recipient.");
             if (payload.Length != 24) throw Invalid();
-            if ((BinaryPrimitives.ReadInt32BigEndian(payload.AsSpan(20)) & 16) == 0)
+            int permissions=BinaryPrimitives.ReadInt32BigEndian(payload.AsSpan(20));
+            // An unrestricted copy also requires the public-key handler's change-security permission.
+            if (editing && permissions!=-1) throw new SecurityException("Full recipient permission required for editing.");
+            if ((permissions & 16) == 0)
                 throw new SecurityException("PDF extraction is restricted.");
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             hash.AppendData(payload,0,20);
@@ -56,10 +60,11 @@ internal sealed partial class PdfSecurity : IPdfDecryption
         finally { if (payload != null) CryptographicOperations.ZeroMemory(payload); }
     }
 
-    internal PdfSecurity(Dict security, Dict trailer, string password)
+    internal PdfSecurity(Dict security, Dict trailer, string password,bool editing=false)
     {
         try
         {
+            editable=editing;
             if (security.Get("/Filter") is not "/Standard" || security.ContainsKey("/SubFilter")) throw Unsupported();
             if (!int.TryParse(security.Get("/P") as string,out int permissions)) throw Invalid();
             metadata = security.Get("/EncryptMetadata") is not "false";
@@ -76,10 +81,11 @@ internal sealed partial class PdfSecurity : IPdfDecryption
             key = revision >= 5
                 ? ModernKey(security,password,revision,permissions,out owner)
                 : LegacyKey(security,trailer,password,revision,permissions,out owner);
-            if (!owner && (permissions & 16) == 0)
+            // An unrestricted editable copy can also be saved without encryption.
+            if (!owner && Restricted(permissions))
             {
                 CryptographicOperations.ZeroMemory(key);
-                throw new SecurityException("PDF extraction is restricted.");
+                throw new SecurityException(editing ? "Owner permission required for editing." : "PDF extraction is restricted.");
             }
 
             Cipher Filter(object? name)
@@ -105,6 +111,8 @@ internal sealed partial class PdfSecurity : IPdfDecryption
         }
     }
 
+    private bool Restricted(int permissions) => editable ? permissions!=-4 : (permissions&16)==0;
+
     public void Dispose()
     {
         aes.Dispose();
@@ -128,9 +136,9 @@ internal sealed partial class PdfSecurity : IPdfDecryption
         var output = new byte[input.Length];
         try
         {
-            // Prefer a user credential when it already grants extraction.
+            // Prefer a user credential when it grants the requested access.
             bool accepted = Match(user,default);
-            owner = (!accepted || (permissions&16) == 0) && Match(admin,user);
+            owner = (!accepted || Restricted(permissions)) && Match(admin,user);
             if (!accepted && !owner) throw Rejected();
             var encrypted = Field(security,owner ? "/OE" : "/UE",32);
             var entry = owner ? admin : user;
@@ -162,40 +170,45 @@ internal sealed partial class PdfSecurity : IPdfDecryption
         bool Match(byte[] entry,ReadOnlySpan<byte> extra) =>
             CryptographicOperations.FixedTimeEquals(entry.AsSpan(0,32),Hash(entry.AsSpan(32,8),extra));
 
-        ReadOnlySpan<byte> Hash(ReadOnlySpan<byte> salt,ReadOnlySpan<byte> extra)
+        ReadOnlySpan<byte> Hash(ReadOnlySpan<byte> salt,ReadOnlySpan<byte> extra) =>
+            ModernDigest(aes,raw,salt,extra,revision,digest,input,output);
+    }
+
+    // Shared with Dnet.Pdf's R6 writer. All scratch arrays belong to the caller.
+    internal static ReadOnlySpan<byte> ModernDigest(Aes aes,byte[] raw,ReadOnlySpan<byte> salt,
+        ReadOnlySpan<byte> extra,int revision,byte[] digest,byte[] input,byte[] output)
+    {
+        var secret = raw.AsSpan(0,Math.Min(127,raw.Length));
+        secret.CopyTo(input);
+        salt.CopyTo(input.AsSpan(secret.Length));
+        extra.CopyTo(input.AsSpan(secret.Length+8));
+        int length = SHA256.HashData(input.AsSpan(0,secret.Length+8+extra.Length),digest);
+        if (revision == 6)
         {
-            var secret = raw.AsSpan(0,Math.Min(127,raw.Length));
-            secret.CopyTo(input);
-            salt.CopyTo(input.AsSpan(secret.Length));
-            extra.CopyTo(input.AsSpan(secret.Length+8));
-            int length = SHA256.HashData(input.AsSpan(0,secret.Length+8+extra.Length),digest);
-            if (revision == 6)
+            int rounds = 0, last;
+            do
             {
-                int rounds = 0, last;
-                do
+                secret.CopyTo(input);
+                digest.AsSpan(0,length).CopyTo(input.AsSpan(secret.Length));
+                extra.CopyTo(input.AsSpan(secret.Length+length));
+                int unit = secret.Length+length+extra.Length;
+                for (int i = 1; i < 64; i *= 2) input.AsSpan(0,i*unit).CopyTo(input.AsSpan(i*unit));
+                aes.SetKey(digest.AsSpan(0,16));
+                int size = aes.EncryptCbc(input.AsSpan(0,64*unit),digest.AsSpan(16,16),output,PaddingMode.None);
+                int sum = 0;
+                for (int i = 0; i < 16; i++) sum += output[i];
+                var block = output.AsSpan(0,size);
+                length = (sum%3) switch
                 {
-                    secret.CopyTo(input);
-                    digest.AsSpan(0,length).CopyTo(input.AsSpan(secret.Length));
-                    extra.CopyTo(input.AsSpan(secret.Length+length));
-                    int unit = secret.Length+length+extra.Length;
-                    for (int i = 1; i < 64; i *= 2) input.AsSpan(0,i*unit).CopyTo(input.AsSpan(i*unit));
-                    aes.SetKey(digest.AsSpan(0,16));
-                    int size = aes.EncryptCbc(input.AsSpan(0,64*unit),digest.AsSpan(16,16),output,PaddingMode.None);
-                    int sum = 0;
-                    for (int i = 0; i < 16; i++) sum += output[i];
-                    var block = output.AsSpan(0,size);
-                    length = (sum%3) switch
-                    {
-                        0 => SHA256.HashData(block,digest),
-                        1 => SHA384.HashData(block,digest),
-                        _ => SHA512.HashData(block,digest)
-                    };
-                    last = block[^1];
-                    rounds++;
-                } while (rounds < 64 || last > rounds-32);
-            }
-            return digest.AsSpan(0,32);
+                    0 => SHA256.HashData(block,digest),
+                    1 => SHA384.HashData(block,digest),
+                    _ => SHA512.HashData(block,digest)
+                };
+                last = block[^1];
+                rounds++;
+            } while (rounds < 64 || last > rounds-32);
         }
+        return digest.AsSpan(0,32);
     }
 
     public object Decode(object value,int id,int generation,byte[] buffer,Func<object?,object?> resolve)
@@ -221,6 +234,8 @@ internal sealed partial class PdfSecurity : IPdfDecryption
         if (!int.TryParse(resolve(dict.Get("/Length")) as string,out int length) || length < 0 || length > dict.Length)
             throw Invalid();
         dict.Length = Decrypt(buffer.AsSpan(dict.Offset,length),cipher,id,generation);
+        // Keep shared indirect lengths intact when removing the AES IV and padding.
+        if (editable) dict["/Length"]=dict.Length.ToString(System.Globalization.CultureInfo.InvariantCulture);
         return dict;
     }
 

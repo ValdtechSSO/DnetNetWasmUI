@@ -2,25 +2,39 @@ namespace Dnet.Docling;
 
 public readonly partial struct DocumentGlyph
 {
+    internal void IncludeY(double scale,ref double min,ref double max)
+    {
+        foreach (ref readonly var point in points.Span)
+        {
+            double y=(transform.B*point.X+transform.D*point.Y+transform.F)*scale;
+            min=Math.Min(min,y);
+            max=Math.Max(max,y);
+        }
+    }
+
     /// <summary>Traces closed contours as directed segments in unrotated page coordinates.
     /// The tolerance controls quadratic subdivision in page units, up to 64 segments per curve.</summary>
     public void Trace(Action<double,double,double,double> line, double tolerance = 1d/32)
     {
         ArgumentNullException.ThrowIfNull(line);
         if (!double.IsFinite(tolerance) || tolerance <= 0) throw new ArgumentOutOfRangeException(nameof(tolerance));
+        var span=points.Span;
         int start = 0;
         for (int end = 0; end < PointCount; end++)
         {
-            if (!points.Span[end].End) continue;
-            var a = GetPoint(start);
-            var b = GetPoint(end);
+            if (!span[end].End) continue;
+            var a = TransformPoint(span[start]);
             var first = (a.X,a.Y);
-            if (!a.OnCurve) first = b.OnCurve ? (b.X,b.Y) : Mid(first,(b.X,b.Y));
+            if (!a.OnCurve)
+            {
+                var b=TransformPoint(span[end]);
+                first=b.OnCurve ? (b.X,b.Y) : Mid(first,(b.X,b.Y));
+            }
             var current = first;
             (double X,double Y)? control = null;
-            for (int i = start; i <= end; i++)
+            for (int i = a.OnCurve ? start+1 : start; i <= end; i++)
             {
-                var point = GetPoint(i);
+                var point = TransformPoint(span[i]);
                 var next = (point.X,point.Y);
                 if (control is { } c)
                 {

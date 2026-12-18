@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>PDF SDK consumer</title>
+<style>body{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr));gap:16px}</style>
+<div id="editor"></div><div id="viewer"></div>
+<script type="module">
+import {createWorkspace, connectClient, mountEditor, mountViewer} from "./sdk/index.mjs";
+const bytes = new Uint8Array(await (await fetch("./original.pdf")).arrayBuffer());
+const room = await createWorkspace(bytes);
+const editor = mountEditor(document.querySelector("#editor"),room.connect("Ben","editor"));
+const viewer = mountViewer(document.querySelector("#viewer"),room.connect("Lee"));
+const reviewer = connectClient(room.connect("Ana","reviewer"));
+const reader = connectClient(room.connect("Pat"));
+window.demo = {room,editor,viewer,reviewer,reader};
+</script></html>

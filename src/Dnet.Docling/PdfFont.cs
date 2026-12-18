@@ -6,6 +6,9 @@ namespace Dnet.Docling;
 internal sealed partial class PdfFont
 {
     internal static readonly PdfFont Default = new();
+    internal static readonly PdfFont Unavailable = new();
+    internal Action<string,int>? Report { get; init; }
+    internal int ObjectId { get; init; }
     public string Name { get; } = "";
     internal IPdfOutlines? Outlines { get; init; }
     private readonly Dictionary<long, string> map = [];
@@ -14,6 +17,7 @@ internal sealed partial class PdfFont
     private double fallback = .5;
     private int width;
     private readonly PdfCMap? encoding;
+    private readonly bool missingUnicode;
     private readonly string?[]? cidText;
     private readonly List<PdfCMap.Space> spaces = [];
 
@@ -41,8 +45,8 @@ internal sealed partial class PdfFont
                     collection ??= PdfReader.FieldText(resolve(info.Get("/Ordering")));
                 cidText = cache.ToUnicode(collection);
             }
-            if (cmap == null && encoding?.Unicode != true && cidText == null)
-                throw new NotSupportedException("Composite PDF font without Unicode mappings.");
+            // Tf can select a font temporarily inside q/Q without showing text.
+            missingUnicode = cmap == null && encoding?.Unicode != true && cidText == null;
         }
         ReadWidths(font, resolve);
         if (cmap == null)
@@ -116,6 +120,28 @@ internal sealed partial class PdfFont
             }
         }
         if (width == 0) throw new NotSupportedException("Missing PDF Unicode mappings.");
+        // Some simple fonts use a generic 16-bit code space and pad only
+        // a few source keys (e.g. <0020>). Text still consumes one byte per
+        // glyph. Prefer explicit byte mappings regardless of declaration order.
+        if (width<0 && encoding==null && font.Get("/Subtype") is "/Type1" or "/TrueType" or "/Type3" or "/MMType1" &&
+            spaces is [{ Length:2, First:0, Last:65535 }] &&
+            map.Keys.All(key => (key>>32)<=2 && (uint)key<=255))
+        {
+            width=1;
+            for (uint code=0;code<=255;code++)
+                if (map.TryGetValue(PdfCMap.Key(2,code),out string? text))
+                    map.TryAdd(PdfCMap.Key(1,code),text);
+        }
+    }
+
+    // Producers can list CID metrics in glyph usage order. Binary search
+    // requires disjoint, ordered ranges. Only sort when a boundary went back.
+    private static void SortMetrics<T>(List<(int First,int Last,T Value)> metrics)
+    {
+        metrics.Sort(static (a,b) => a.First.CompareTo(b.First));
+        for (int i=1;i<metrics.Count;i++)
+            if (metrics[i].First<=metrics[i-1].Last)
+                throw new InvalidDataException("Overlapping PDF font metrics.");
     }
 
     // Keep uniform CID ranges compressed even if they cover the whole code space.
@@ -129,10 +155,12 @@ internal sealed partial class PdfFont
             double units = PdfText.Number(token);
             return units is >= 0 and <= 100000 ? units * unit : missing;
         }
+        bool unordered = false;
         void Add(int first, int last, object? item)
         {
-            if (last < first || last > 65535 || widths.Count > 0 && first <= widths[^1].Last)
+            if (last < first || last > 65535 || widths.Count >= 65536)
                 throw new InvalidDataException("Invalid PDF font width range.");
+            if (widths.Count > 0 && first <= widths[^1].Last) unordered = true;
             widths.Add((first, last, Advance(item, fallback)));
         }
 
@@ -181,6 +209,7 @@ internal sealed partial class PdfFont
                 Add(first, last, entries[i++]);
             }
         }
+        if (unordered) SortMetrics(widths);
     }
 
     internal double GlyphWidth(int code)
@@ -223,6 +252,13 @@ internal sealed partial class PdfFont
 
     public void Decode(string token, Action<ReadOnlySpan<char>, double, bool, int> append)
     {
+        if (ReferenceEquals(this,Unavailable)) return;
+        if (missingUnicode && token.Length>1)
+        {
+            if (Report==null) throw new NotSupportedException("Composite PDF font without Unicode mappings.");
+            Report("text.unmapped",ObjectId);
+            return;
+        }
         if (encoding != null || width != 0)
         {
             // Fixed-width ToUnicode entries override generic code spaces on
@@ -230,9 +266,18 @@ internal sealed partial class PdfFont
             var codes = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(spaces);
             for (int i = 1; i < token.Length;)
             {
-                long key = encoding != null ? encoding.Next(token,ref i) : PdfCMap.ReadCode(token,ref i,width,codes);
-                int scalar = -1;
-                int cid = encoding != null ? encoding.Lookup(key,out scalar) : (int)(key&65535);
+                long key;
+                int scalar = -1,cid;
+                try
+                {
+                    key = encoding != null ? encoding.Next(token,ref i) : PdfCMap.ReadCode(token,ref i,width,codes);
+                    cid = encoding != null ? encoding.Lookup(key,out scalar) : (int)(key&65535);
+                }
+                catch (InvalidDataException) when (Report!=null)
+                {
+                    Report("text.incomplete",ObjectId);
+                    return;
+                }
                 if (!map.TryGetValue(key,out var text))
                     text = scalar >= 0 ? char.ConvertFromUtf32(scalar) : cidText?[cid] ?? "\uFFFD";
                 append(text,GlyphWidth(cid),key == PdfCMap.Key(1,32),cid);

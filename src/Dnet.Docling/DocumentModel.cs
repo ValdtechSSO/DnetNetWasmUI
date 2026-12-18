@@ -45,6 +45,8 @@ public readonly record struct DocumentPaint(int Order, double Opacity, string Bl
 {
     /// <summary>Opening order of the applicable soft mask group on this page. Zero for no mask.</summary>
     public int SoftMask { get; internal init; }
+    /// <summary>PDF AIS. Constant alpha and the soft mask modify geometric coverage in knockout groups.</summary>
+    public bool AlphaIsShape { get; internal init; }
 }
 
 /// <summary>A closed set of directed edges in unrotated page coordinates. Uses nonzero winding unless EvenOdd is set.</summary>

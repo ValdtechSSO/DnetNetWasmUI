@@ -105,7 +105,7 @@ internal sealed partial class JpegEncoder
 
     internal static void InverseBlock(int[] block)
     {
-        if (PackedSimd.IsSupported) InverseColumns(MemoryMarshal.Cast<int, Vector128<int>>(block.AsSpan()));
+        if (PackedSimd.IsSupported || Vector128.IsHardwareAccelerated) InverseColumns(MemoryMarshal.Cast<int, Vector128<int>>(block.AsSpan()));
         else for (var i = 0; i < 8; i++) InverseDct(block, i, 8, 512, 10);
         for (var i = 0; i < 8; i++) InverseDct(block, i * 8, 1, 65536 + (128 << 17), 17);
         if (PackedSimd.IsSupported)
@@ -113,6 +113,12 @@ internal sealed partial class JpegEncoder
             var values = MemoryMarshal.Cast<int, Vector128<int>>(block.AsSpan());
             for (int i = 0; i < values.Length; i++)
                 values[i] = PackedSimd.Min(PackedSimd.Max(values[i], Vector128<int>.Zero), Vector128.Create(255));
+        }
+        else if (Vector128.IsHardwareAccelerated)
+        {
+            var values=MemoryMarshal.Cast<int,Vector128<int>>(block.AsSpan());
+            for (int i=0;i<values.Length;i++)
+                values[i]=Vector128.Min(Vector128.Max(values[i],Vector128<int>.Zero),Vector128.Create(255));
         }
         else for (var i = 0; i < 64; i++) block[i] = Math.Clamp(block[i], 0, 255);
     }

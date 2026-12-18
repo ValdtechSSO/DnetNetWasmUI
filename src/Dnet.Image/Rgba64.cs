@@ -15,8 +15,28 @@ public readonly record struct Rgba64(ushort Red, ushort Green, ushort Blue, usho
     internal void Over(Span<ushort> pixels, int p, ushort alpha)
     {
         if (alpha == 0) return;
+        uint covered = pixels[p + 3];
+        // Opaque ink or a transparent destination: the general formula returns exactly the ink.
+        if (alpha == 65535 || covered == 0)
+        {
+            pixels[p] = Red;
+            pixels[p + 1] = Green;
+            pixels[p + 2] = Blue;
+            pixels[p + 3] = alpha;
+            return;
+        }
+        // An opaque destination stays opaque, and the general formula reduces to one 32-bit
+        // interpolation per channel with the same rounding.
+        if (covered == 65535)
+        {
+            uint rest = 65535u - alpha;
+            pixels[p] = (ushort)((Red * (uint)alpha + pixels[p] * rest + 32767) / 65535);
+            pixels[p + 1] = (ushort)((Green * (uint)alpha + pixels[p + 1] * rest + 32767) / 65535);
+            pixels[p + 2] = (ushort)((Blue * (uint)alpha + pixels[p + 2] * rest + 32767) / 65535);
+            return;
+        }
         long source = alpha * 65535L;
-        long dest = (long)pixels[p + 3] * (65535 - alpha);
+        long dest = (long)covered * (65535 - alpha);
         long total = source + dest;
         ushort Mix(ushort src, ushort dst) => (ushort)((src * source + dst * dest + total / 2) / total);
         pixels[p] = Mix(Red, pixels[p]);

@@ -13,6 +13,20 @@ internal sealed class PdfSyntax(string source)
     }
 
     internal readonly record struct Reference(int Id,int Generation = 0);
+    internal bool Editing { get; init; }
+    internal int[]? ContentEnds { get; init; }
+
+    // Operators and comments end at a stream boundary. Literal strings, inline data
+    // and nested values still see the full concatenated page, without synthetic bytes.
+    private int TokenLimit(int start)
+    {
+        if (ContentEnds == null) return Size;
+        int index = Array.BinarySearch(ContentEnds, start + 1);
+        return ContentEnds[index >= 0 ? index : ~index];
+    }
+    // A small direct-mapped cache shared only within one display read.
+    // No interning of document data or cross-document lifetime.
+    internal string?[]? Tokens { get; init; }
     public int Position;
     private int values;
 
@@ -26,7 +40,7 @@ internal sealed class PdfSyntax(string source)
     private int Size => raw?.Length ?? source.Length;
     private char At(int index) => raw == null ? source[index] : (char)raw[index];
 
-    public string Next()
+    private void SkipSpace()
     {
         while (Position < Size)
         {
@@ -34,24 +48,107 @@ internal sealed class PdfSyntax(string source)
             if (Space(c)) Position++;
             else if (c == '%')
             {
-                while (Position < Size && At(Position) is not ('\r' or '\n')) Position++;
+                int limit = TokenLimit(Position);
+                while (Position < limit && At(Position) is not ('\r' or '\n')) Position++;
             }
             else break;
         }
+    }
+
+    // Packed object headers and indirect references have many integer tokens.
+    // Avoid allocating throwaway strings, especially for failed lookahead.
+    public bool NextInteger(out int value)
+    {
+        SkipSpace();
+        int start=Position;
+        if (start==Size) { value=0; return false; }
+        int limit=TokenLimit(start);
+        while (Position<limit && !Space(At(Position)) && !Delimiter(At(Position))) Position++;
+        if (raw==null) return int.TryParse(source.AsSpan(start,Position-start),out value);
+        if (Position-start>1024*1024) throw new InvalidDataException("PDF token too long.");
+        return int.TryParse(raw.AsSpan(start,Position-start),out value);
+    }
+
+    public string Next()
+    {
+        SkipSpace();
         if (Position == Size) return "";
         int start = Position;
         char first = At(Position++);
         if (first == '(') return Literal();
-        if (first is '<' or '>' && Position < Size && At(Position) == first) Position++;
+        if (first=='[') return "[";
+        if (first==']') return "]";
+        if (first is '<' or '>' && Position < Size && At(Position) == first)
+        {
+            Position++;
+            return first=='<' ? "<<" : ">>";
+        }
         else if (first == '<') return Hex();
         else if (first == '/' || !Delimiter(first))
-            while (Position < Size && !Space(At(Position)) && !Delimiter(At(Position))) Position++;
-        return raw == null ? source[start..Position] : raw.Text(start,Position-start);
+        {
+            int limit = TokenLimit(start);
+            while (Position < limit && !Space(At(Position)) && !Delimiter(At(Position))) Position++;
+        }
+        if (Position==start+1)
+        {
+            if (first=='0') return "0";
+            if (first=='1') return "1";
+            if (first=='R') return "R";
+        }
+        int length=Position-start;
+        if (Tokens!=null && !Editing && length<=24)
+        {
+            int hash=first*31+length;
+            for (int i=start+1;i<Position;i++) hash=unchecked(hash*31+At(i));
+            ref string? slot=ref Tokens[hash & (Tokens.Length-1)];
+            if (slot!=null && slot.Length==length)
+            {
+                int i=0;
+                while (i<length && slot[i]==At(start+i)) i++;
+                if (i==length) return slot;
+            }
+            return slot=raw==null ? source[start..Position] : raw.Text(start,length);
+        }
+        string token = raw == null ? source[start..Position] : raw.Text(start,length);
+        return Editing && first == '/' && token.Contains('#') ? CanonicalName(token) : token;
+    }
+
+    // Decode regular bytes only. Delimiters, whitespace and # retain a canonical
+    // escape so a serialized name can never introduce another token.
+    private static string CanonicalName(string token)
+    {
+        const string digits = "0123456789ABCDEF";
+        var name = new StringBuilder(token.Length);
+        for (int i=0;i<token.Length;i++)
+        {
+            if (token[i] != '#') { name.Append(token[i]); continue; }
+            if (i+2>=token.Length) throw new InvalidDataException("Short PDF name escape.");
+            int high = digits.IndexOf(char.ToUpperInvariant(token[++i]));
+            int low = digits.IndexOf(char.ToUpperInvariant(token[++i]));
+            if (high<0 || low<0 || high+low==0) throw new InvalidDataException("Invalid PDF name escape.");
+            char c = (char)(high*16+low);
+            if (Space(c) || Delimiter(c) || c is '#' or '{' or '}')
+                name.Append('#').Append(digits[high]).Append(digits[low]);
+            else name.Append(c);
+        }
+        return name.ToString();
     }
 
     private string Literal()
     {
-        var result = new StringBuilder("(");
+        int open=Position-1;
+        while (Position<Size && Position-open<1024*1024)
+        {
+            char next=At(Position);
+            if (next is '(' or '\\') break;
+            if (next==')')
+            {
+                int end=Position++;
+                return raw==null ? source[open..end] : raw.Text(open,end-open);
+            }
+            Position++;
+        }
+        var result = new StringBuilder(raw==null ? source[open..Position] : raw.Text(open,Position-open));
         int nesting = 1;
         while (Position < Size)
         {
@@ -116,6 +213,7 @@ internal sealed class PdfSyntax(string source)
             while ((key = Next()) != ">>")
             {
                 if (!key.StartsWith('/')) throw new InvalidDataException("Invalid PDF dictionary.");
+                if (Editing && dict.ContainsKey(key)) throw new InvalidDataException("Duplicate PDF dictionary key.");
                 string item = Next();
                 if (key == "/Contents" && raw != null)
                     dict.ContentsEnd = item.StartsWith('(') ? Position : 0;
@@ -134,7 +232,7 @@ internal sealed class PdfSyntax(string source)
         if (int.TryParse(token, out int id))
         {
             int saved = Position;
-            if (int.TryParse(Next(), out int generation) && Next() == "R") return new Reference(id,generation);
+            if (NextInteger(out int generation) && Next() == "R") return new Reference(id,generation);
             Position = saved;
         }
         return token;

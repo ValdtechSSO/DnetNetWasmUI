@@ -25,10 +25,22 @@
     },
     {
       "label": "samples: publish and serve",
-      "detail": "Showcase, examples, Trace Viewer, DnetImageLab and DnetDocLab on ports 8765–8769",
+      "detail": "Showcase, examples, Trace Viewer, DnetImageLab, DnetDocLab and DnetPdfLab on ports 8765–8770",
       "type": "process",
       "command": "python3",
       "args": ["-B", "tools/e2e/run_samples.py"],
+      "isBackground": true,
+      "problemMatcher": {
+        "base": "$msCompile",
+        "background": { "activeBegins": true, "beginsPattern": "^Publishing samples", "endsPattern": "^Samples ready$" }
+      }
+    },
+    {
+      "label": "DnetPdfLab: publish and serve",
+      "detail": "Publish only DnetPdfLab and serve it on port 8770",
+      "type": "process",
+      "command": "python3",
+      "args": ["-B", "tools/e2e/run_samples.py", "DnetPdfLab"],
       "isBackground": true,
       "problemMatcher": {
         "base": "$msCompile",
@@ -93,6 +105,12 @@
       "problemMatcher": []
     },
     {
+      "label": "DnetPdfLab: stop",
+      "type": "shell",
+      "command": ": '${input:stopPdfLab}'",
+      "problemMatcher": []
+    },
+    {
       "label": "samples: stop",
       "detail": "Stop only the servers started with F5",
       "type": "shell",
@@ -113,6 +131,12 @@
       "type": "promptString",
       "description": "Path of the DnetBlazor checkout",
       "default": "../DnetBlazor"
+    },
+    {
+      "id": "stopPdfLab",
+      "type": "command",
+      "command": "workbench.action.tasks.terminate",
+      "args": "DnetPdfLab: publish and serve"
     },
     {
       "id": "stopSamples",

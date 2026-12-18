@@ -2,6 +2,24 @@
   "note": "Third-party files in the packages and reference tests, including adapted sources. tools/check-third-party.mjs verifies them (npm run check:third-party).",
   "components": [
     {
+      "name": "Jint",
+      "version": "4.18.2",
+      "licence": "BSD-2-Clause",
+      "source": "https://github.com/sebastienros/jint/blob/3670c1bdad156f150bee7f1b397c6e02a1927e70/LICENSE.txt",
+      "files": [
+        { "path": "samples/DnetPdfLab/wwwroot/Jint-LICENSE.txt", "sha256": "7fd0f56c1bc3ac00b50e44fc9b93eeeaeb6905b62a272eb310590b68d4a5c3ff" }
+      ]
+    },
+    {
+      "name": "Acornima",
+      "version": "1.9.1",
+      "licence": "BSD-3-Clause",
+      "source": "https://github.com/adams85/acornima/blob/6261d94091f18d6ab31eebc149916b6ba070d427/LICENSE",
+      "files": [
+        { "path": "samples/DnetPdfLab/wwwroot/Acornima-LICENSE.txt", "sha256": "4182d3e7ce42f69b01f35c6ed27d075d26794a3c2f0b0182aa475be6ca565bab" }
+      ]
+    },
+    {
       "name": "Brew.Wgpu and wgpu-native notices",
       "version": "29.0.0.5",
       "licence": "MIT",

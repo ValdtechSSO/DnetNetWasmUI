@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="native-acrobat.js" LogicalName="native-acrobat.js" />
+    <ProjectReference Include="../../../src/Dnet.Pdf.Rendering/Dnet.Pdf.Rendering.csproj" />
+    <ProjectReference Include="../../../src/Dnet.Image.ColorManagement/Dnet.Image.ColorManagement.csproj" />
+  </ItemGroup>
+</Project>

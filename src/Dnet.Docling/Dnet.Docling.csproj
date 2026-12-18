@@ -17,6 +17,7 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Dnet.Pdf" />
     <InternalsVisibleTo Include="Dnet.Docling.Rendering" />
     <InternalsVisibleTo Include="DnetDocLab" Condition="'$(DoclingExternalMaps)' == 'true'" />
     <None Update="README.md" Pack="true" PackagePath="/" />

@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Dnet.Image;
 
 namespace Dnet.Docling;
@@ -16,6 +17,31 @@ public sealed class RenderedPage
     internal RenderedPage(byte[] pixels, int rotation, PageRegion region, int outlined, int positioned)
     {
         if (rotation == 0) Buffer = pixels;
+        else if (rotation is 90 or 180 or 270)
+        {
+            // Exact PDF quarter turns need only a pixel permutation. Passing through
+            // the general shear stage can shift a row and introduce transparent edges.
+            int width=region.Width,height=region.Height;
+            var bytes=new byte[pixels.Length];
+            var source=MemoryMarshal.Cast<byte,uint>(pixels.AsSpan());
+            var target=MemoryMarshal.Cast<byte,uint>(bytes.AsSpan());
+            if (rotation==180)
+            {
+                source.CopyTo(target);
+                target.Reverse();
+                rotated=RgbaImage.TakeOwnership(bytes,width,height);
+            }
+            else
+            {
+                int step=rotation==90 ? height : -height;
+                for (int y=0;y<height;y++)
+                {
+                    int at=rotation==90 ? height-1-y : (width-1)*height+y;
+                    for (int x=0;x<width;x++,at+=step) target[at]=source[y*width+x];
+                }
+                rotated=RgbaImage.TakeOwnership(bytes,height,width);
+            }
+        }
         else rotated = Transform.Rotate(RgbaImage.TakeOwnership(pixels,region.Width,region.Height),rotation);
         Region = region;
         OutlinedWords = outlined;
@@ -38,20 +64,24 @@ public sealed class RenderedPage
     public byte[] ToPng() => PdfImage.PagePng(Pixels,Width,Height);
 }
 
-/// <summary>Single-consumer least-recently-used cache for an immutable document snapshot.</summary>
+/// <summary>Single-consumer least-recently-used cache for an immutable document snapshot.
+/// It also keeps the clip, group and mask buffers of its latest render for the next page.</summary>
 public sealed class PageRenderCache
 {
     private readonly record struct Key(int Page, double Scale, PageRegion? Area, int Samples);
     private readonly DoclingDocument document;
     private readonly int capacity;
     private readonly List<(Key Key, RenderedPage Image)> entries = [];
+    private readonly PageScratch scratch;
     private int used;
 
-    /// <summary>Creates a cache with a byte limit for retained RGBA buffers.</summary>
+    /// <summary>Creates a cache with a byte limit for retained RGBA buffers.
+    /// Working buffers kept between renders have a separate limit of the same size.</summary>
     public PageRenderCache(DoclingDocument document, int capacity = 32 * 1024 * 1024)
     {
         this.document = document ?? throw new ArgumentNullException(nameof(document));
         this.capacity = capacity >= 0 ? capacity : throw new ArgumentOutOfRangeException(nameof(capacity));
+        scratch = new PageScratch(capacity);
     }
 
     /// <summary>Returns a cached raster or renders a new page or region.</summary>
@@ -70,7 +100,7 @@ public sealed class PageRenderCache
             return entry.Image;
         }
         if (number < 1 || number > document.Pages.Count) throw new ArgumentOutOfRangeException(nameof(number));
-        var image = DocumentRendering.Render(document,number,document.Pages[number-1],scale,region,samples,null,reusable,recycle ? this : null);
+        var image = DocumentRendering.Render(document,number,document.Pages[number-1],scale,region,samples,null,reusable,recycle ? this : null,scratch);
         int size = image.Pixels.Length;
         if (size > capacity) return image;
         MakeRoom(size);

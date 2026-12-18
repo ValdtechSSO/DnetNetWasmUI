@@ -22,9 +22,12 @@ public sealed class RgbaImage
         return colourEntries;
     }
 
+    // The most row storage that is kept with the frame. A larger request gets its own array.
+    internal int FilterRowLimit => Math.Min(Buffer.Length / 8, 512 * 1024);
+
     internal byte[] FilterRows(int length)
     {
-        if (length > Math.Min(Buffer.Length / 8, 512 * 1024)) return new byte[length];
+        if (length > FilterRowLimit) return new byte[length];
         if (filterRows == null || filterRows.Length < length) filterRows = new byte[length];
         return filterRows;
     }

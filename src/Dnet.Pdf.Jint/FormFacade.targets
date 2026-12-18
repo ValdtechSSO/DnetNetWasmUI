@@ -1,0 +1,11 @@
+<Project>
+  <!-- Compile the same field facade into the managed host without a runtime file or reflection. -->
+  <Target Name="EmbedFieldFacade" BeforeTargets="CoreCompile">
+    <PropertyGroup>
+      <_Facade>$([System.Convert]::ToBase64String($([System.IO.File]::ReadAllBytes('$(MSBuildThisFileDirectory)../Dnet.Pdf/xfa-worker.mjs'))))</_Facade>
+      <_Code>namespace Dnet.Pdf%3B internal static class FieldFacade { internal const string Base64 = &quot;$(_Facade)&quot;%3B }</_Code>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(IntermediateOutputPath)FieldFacade.g.cs" Lines="$(_Code)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup><Compile Include="$(IntermediateOutputPath)FieldFacade.g.cs" /></ItemGroup>
+  </Target>
+</Project>

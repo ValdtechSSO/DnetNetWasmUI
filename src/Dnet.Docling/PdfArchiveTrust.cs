@@ -9,7 +9,7 @@ internal sealed class PdfArchiveTrust
 {
     private sealed record Certificate(byte[] Serial,byte[] Issuer,DateTimeOffset From,DateTimeOffset Until,
         bool Ca,int PathLength,int Usage,bool TimestampOnly,bool HasTimestamp,byte[] Body,byte[] Signature,
-        PdfCms.RsaScheme Algorithm,PdfRevocation.IssuerKey PublicKey,byte[]? SubjectId,byte[]? AuthorityId);
+        PdfCms.RsaScheme Algorithm,PdfRevocation.IssuerKey PublicKey,byte[]? SubjectId,byte[]? AuthorityId,PdfRevocation.Points? DistributionPoints);
 
     private readonly Dictionary<string,Certificate> roots = [];
     private readonly Dictionary<string,List<PdfArchiveAnchor>> windows = [];
@@ -56,7 +56,7 @@ internal sealed class PdfArchiveTrust
     }
 
     internal (string Chain,string? Revocation) Check(ReadOnlyMemory<byte> signer,
-        IReadOnlyList<ReadOnlyMemory<byte>> intermediates,DateTimeOffset? timestamp)
+        IReadOnlyList<ReadOnlyMemory<byte>> intermediates,DateTimeOffset? timestamp,IReadOnlyList<string>? requiredChain)
     {
         var time = timestamp ?? signerTime ?? instant;
         var leaf = Parse(signer);
@@ -78,22 +78,42 @@ internal sealed class PdfArchiveTrust
             "unknown" => ("revocation-unknown","unknown"), _ => ("untrusted","unknown")
         };
 
+        // Accept an indirect signer only when the child names it, the same
+        // issuer certifies it for CRL signing and direct evidence covers it.
+        IEnumerable<PdfRevocation.IssuerKey> Delegates(Certificate child,Certificate parent)
+        {
+            if (child.DistributionPoints is not { Delegated.Count:>0 } points) yield break;
+            foreach (var cert in embedded.Values)
+            {
+                if (cert.Ca || cert.HasTimestamp || cert.Usage==255 || !cert.PublicKey.Crl ||
+                    instant<cert.From || instant>cert.Until ||
+                    !points.Delegated.ContainsKey(PdfRevocation.NameId(cert.PublicKey.Name)) ||
+                    !cert.Issuer.AsSpan().SequenceEqual(parent.PublicKey.Name) ||
+                    cert.AuthorityId!=null && parent.SubjectId!=null && !cert.AuthorityId.AsSpan().SequenceEqual(parent.SubjectId) ||
+                    !parent.PublicKey.Verify(cert.Body,cert.Signature,cert.Algorithm) ||
+                    evidence.Check(cert.Serial,parent.PublicKey,cert.DistributionPoints)!="good") continue;
+                yield return cert.PublicKey;
+            }
+        }
+
         string Walk(Certificate child,int depth)
         {
             if (depth >= 12 || !visited.Add(child.PublicKey.Id)) return "untrusted";
             string best = "untrusted";
             foreach (var (id,parent) in candidates)
             {
-                if (!parent.Ca || (parent.Usage&4) == 0 || parent.PathLength < depth || visited.Contains(id) ||
+                if (!parent.Ca || parent.HasTimestamp && !timestamp.HasValue || (parent.Usage&4) == 0 || parent.PathLength < depth || visited.Contains(id) ||
                     time < parent.From || time > parent.Until || !child.Issuer.AsSpan().SequenceEqual(parent.PublicKey.Name) ||
                     child.AuthorityId != null && parent.SubjectId != null && !child.AuthorityId.AsSpan().SequenceEqual(parent.SubjectId) ||
                     !parent.PublicKey.Verify(child.Body,child.Signature,child.Algorithm)) continue;
                 bool root = windows.TryGetValue(id,out var entries);
+                if (requiredChain!=null && (root ? depth!=requiredChain.Count :
+                    depth>=requiredChain.Count || requiredChain[depth]!=id)) continue;
                 if (root && !entries!.Any(w=>w.From <= time && time < w.Until &&
                     (timestamp.HasValue ? w.Timestamps : w.Signatures))) continue;
                 string above = root ? "good" : Walk(parent,depth+1);
                 if (above == "untrusted") continue;
-                string local = evidence.Check(child.Serial,parent.PublicKey);
+                string local = evidence.Check(child.Serial,parent.PublicKey,child.DistributionPoints,Delegates(child,parent));
                 if (above == "revoked" || local == "revoked") { best = "revoked"; break; }
                 if (above == "good" && local == "good") { best = "good"; break; }
                 best = "unknown";
@@ -158,6 +178,7 @@ internal sealed class PdfArchiveTrust
         bool ca = false, tsa = false, onlyTsa = false, hasEku = false;
         int limit = int.MaxValue, usage = 255;
         byte[]? ski = null, aki = null;
+        PdfRevocation.Points? distributionPoints=null;
         var outer = tbs.ReadSequence(Context(3));
         tbs.ThrowIfNotEmpty();
         var extensions = outer.ReadSequence();
@@ -194,9 +215,15 @@ internal sealed class PdfArchiveTrust
                         if (++count > 64) throw new NotSupportedException();
                         tsa |= usages.ReadObjectIdentifier() == "1.3.6.1.5.5.7.3.8";
                     }
-                    onlyTsa = critical && tsa && count == 1;
-                    if (!onlyTsa) throw new NotSupportedException();
+                    // A CA restricted to timestamping may only certify TSA paths.
+                    // RFC 3161 still requires a critical, exclusive EKU on the end entity.
+                    if (!tsa || count!=1) throw new NotSupportedException();
+                    onlyTsa = critical;
                     break;
+                case "2.5.29.31":
+                    distributionPoints=PdfRevocation.DistributionPoints(value);
+                    if (critical && distributionPoints==null) throw new NotSupportedException();
+                    continue;
                 case "2.5.29.14": ski = value.ReadOctetString(); break;
                 case "2.5.29.35":
                     var authority = value.ReadSequence();
@@ -210,10 +237,10 @@ internal sealed class PdfArchiveTrust
             }
             value.ThrowIfNotEmpty();
         }
-        if (ca && hasEku || !ca && seen.Contains("2.5.29.15") && (usage&4) != 0) throw new NotSupportedException();
+        if (!ca && (hasEku && !onlyTsa || seen.Contains("2.5.29.15") && (usage&4) != 0)) throw new NotSupportedException();
         var publicKey = new PdfRevocation.IssuerKey(Convert.ToHexString(SHA256.HashData(bytes.Span)),subject,key,
             (usage&2) != 0,(usage&128) != 0,Verify);
-        return new(serial,issuer,from,until,ca,limit,usage,onlyTsa,tsa,body,signature,hash,publicKey,ski,aki);
+        return new(serial,issuer,from,until,ca,limit,usage,onlyTsa,tsa,body,signature,hash,publicKey,ski,aki,distributionPoints);
 
         bool Verify(ReadOnlyMemory<byte> data,byte[] signed,PdfCms.RsaScheme scheme)
         {

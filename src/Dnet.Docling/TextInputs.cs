@@ -314,7 +314,7 @@ internal static class TextInputs
         }
     }
 
-    private static string Attribute(string tag, string key)
+    internal static string Attribute(string tag, string key)
     {
         int i = 0;
         while (i < tag.Length && !char.IsWhiteSpace(tag[i])) i++;

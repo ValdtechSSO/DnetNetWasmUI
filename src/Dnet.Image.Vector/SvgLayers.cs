@@ -20,11 +20,13 @@ public sealed partial class SvgDocument
             return new SceneRecorder(width, height);
         }
 
+        // A layer image belongs to this compilation alone until it is recorded,
+        // so its alpha is scaled and masked in place.
         private static RgbaImage MultiplyAlpha(RgbaImage image, double alpha)
         {
-            var bytes = image.Pixels.ToArray();
+            var bytes = DrawingCanvas.PixelsOf(image);
             for (int i = 3; i < bytes.Length; i += 4) bytes[i] = (byte)Math.Round(bytes[i] * alpha);
-            return RgbaImage.TakeOwnership(bytes, image.Width, image.Height);
+            return image;
         }
 
         private RgbaImage Mask(RgbaImage image, Node mask, SceneTransform m, bool clip)
@@ -34,7 +36,7 @@ public sealed partial class SvgDocument
             var layer = Layer();
             foreach (var child in mask.Children) Visit(layer, child, new Style().Child(mask), m.Append(mask.Transform));
             var map = layer.Finish().Render().Pixels;
-            var bytes = image.Pixels.ToArray();
+            var bytes = DrawingCanvas.PixelsOf(image);
             bool luminance = !clip && mask.Get("mask-type", "luminance") == "luminance";
             for (int i = 0; i < map.Length; i += 4)
             {
@@ -42,7 +44,7 @@ public sealed partial class SvgDocument
                 if (luminance) a *= (.2126 * map[i] + .7152 * map[i + 1] + .0722 * map[i + 2]) / 255;
                 bytes[i + 3] = (byte)Math.Round(bytes[i + 3] * a);
             }
-            return RgbaImage.TakeOwnership(bytes, width, height);
+            return image;
         }
 
         private RgbaImage Filter(RgbaImage image, Node filter, SceneTransform m)
@@ -70,7 +72,7 @@ public sealed partial class SvgDocument
                     var canvas = new DrawingCanvas(width, height);
                     canvas.FillRectangle(0, 0, width, height,
                         Fade(Colour(n.Get("flood-color", "black")) ?? default, Alpha(n, "flood-opacity")));
-                    image = canvas.Snapshot();
+                    image = canvas.Release();
                 }
                 else if (n.Name == "feMerge")
                 {
@@ -81,7 +83,7 @@ public sealed partial class SvgDocument
                         if (child.Name != "feMergeNode") throw new InvalidDataException("Invalid merge input.");
                         canvas.DrawImage(Input(child.Get("in"), previous), 0, 0);
                     }
-                    image = canvas.Snapshot();
+                    image = canvas.Release();
                 }
                 else if (n.Name is "feBlend" or "feComposite")
                     image = Combine(image, Input(n.Get("in2"), previous), n);
@@ -93,7 +95,7 @@ public sealed partial class SvgDocument
                     if (n.Name == "feGaussianBlur") image = blurred;
                     else image = DropShadow(image, blurred, n, m);
                 }
-                else if (n.Name == "feOffset") image = Offset(image, n, m, 0).Snapshot();
+                else if (n.Name == "feOffset") image = Offset(image, n, m, 0).Release();
                 else if (n.Name == "feColorMatrix" && n.Get("type", "matrix") == "matrix")
                 {
                     var matrix = Numbers(n.Get("values"));
@@ -123,7 +125,8 @@ public sealed partial class SvgDocument
 
         private RgbaImage DropShadow(RgbaImage image, RgbaImage blurred, Node n, SceneTransform m)
         {
-            var bytes = blurred.Pixels.ToArray();
+            // A blur too small to apply returns its input, which is still drawn over the shadow.
+            var bytes = ReferenceEquals(blurred, image) ? image.Pixels.ToArray() : DrawingCanvas.PixelsOf(blurred);
             var c = Fade(Colour(n.Get("flood-color", "black")) ?? default, Alpha(n, "flood-opacity"));
             for (int i = 0; i < bytes.Length; i += 4)
             {
@@ -132,7 +135,7 @@ public sealed partial class SvgDocument
             }
             var canvas = Offset(RgbaImage.TakeOwnership(bytes, width, height), n, m, 2);
             canvas.DrawImage(image, 0, 0);
-            return canvas.Snapshot();
+            return canvas.Release();
         }
 
         private RgbaImage Combine(RgbaImage source, RgbaImage backdrop, Node node)

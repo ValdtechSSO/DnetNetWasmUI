@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Version>$(DnetNetWasmVersion)</Version>
+    <Description>PDF snapshots, raster exports and OCR adapters for .NET and NetWasm.</Description>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageLicenseFile>LICENSE.txt</PackageLicenseFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Dnet.Docling.Rendering/Dnet.Docling.Rendering.csproj" />
+    <ProjectReference Include="../Dnet.Image.ColorManagement/Dnet.Image.ColorManagement.csproj" />
+    <InternalsVisibleTo Include="DnetPdfLab" />
+    <ProjectReference Include="../Dnet.Pdf/Dnet.Pdf.csproj" />
+    <None Update="local-ocr.mjs;ocr-worker.js" Pack="true" PackagePath="browser/" />
+    <None Update="README.md" Pack="true" PackagePath="/" />
+    <None Include="../../LICENSE.txt" Pack="true" PackagePath="/" />
+  </ItemGroup>
+</Project>

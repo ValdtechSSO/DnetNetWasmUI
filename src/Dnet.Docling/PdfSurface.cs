@@ -10,6 +10,8 @@ internal sealed class PdfSurface(double xStep, double yStep)
     internal readonly record struct Vertex(double X,double Y,int Color);
     private readonly List<(Vertex A,Vertex B,Vertex C)> pieces = [];
     internal int Count => pieces.Count;
+    internal IReadOnlyList<(Vertex A,Vertex B,Vertex C)> Pieces => pieces;
+    internal (double X,double Y) Step => (xStep,yStep);
     internal void Add(Vertex a,Vertex b,Vertex c = default) => pieces.Add((a,b,c));
 
     // Index larger surfaces once. A pixel then visits only triangles in its cell,
