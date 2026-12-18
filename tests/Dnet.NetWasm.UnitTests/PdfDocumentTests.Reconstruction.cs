@@ -74,7 +74,25 @@ public sealed partial class PdfDocumentTests
         Assert.Equal("18",Field(session,"total"));
     }
 
+    [Fact]
+    public void Javascript_resolves_a_single_indexed_node_and_recalculates_string_expressions()
+    {
+        var session=PdfDocument.OpenXdpSession(ScriptForm("""
+            const raw = xfa.resolveNode("order[0].price[0]").rawValue;
+            const qty = xfa.resolveNode("qty").rawValue;
+            const fraction = raw.slice(-2);
+            if (raw.includes(".") && fraction.startsWith("5") && fraction.endsWith("0")) {
+                this.rawValue = Number(qty) * Number(raw.substring(0,raw.indexOf(".")));
+            } else { this.rawValue = Math.trunc(Math.sqrt(17)); }
+            """));
+        Assert.Equal("48",Field(session,"total"));
+        session.Apply(new Dictionary<string,string>{{"order[0].price[0]","13.00"}});
+        Assert.Equal("4",Field(PdfDocument.Open(session.SaveDynamic()).OpenXfaSession(),"total"));
+    }
+
     [Theory]
+    [InlineData("this.rawValue = xfa.resolveNode('order[*].qty').rawValue;")]
+    [InlineData("this.rawValue = xfa.resolveNode('order[0].total').rawValue;")]
     [InlineData("while(true) {}")]
     [InlineData("this.rawValue = 2; app.alert(1);")]
     [InlineData("const x = globalThis; this.rawValue = x;")]

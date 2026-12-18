@@ -7,6 +7,18 @@ self.onmessage = async ({data}) => {
     try {
         const pdf = await engine;
         let {action, bytes, index, zoom, text} = data;
+        if (action==="protect") {
+            const {user,owner,permissions}=data.change;
+            const encrypted=pdf.protect(bytes,user,owner,permissions).slice();
+            self.postMessage({encrypted},[encrypted.buffer]);
+            return;
+        }
+        if (action==="validateTrust") {
+            const root=new Uint8Array(await data.change.root.arrayBuffer());
+            const evidence=data.change.evidence ? new Uint8Array(await data.change.evidence.arrayBuffer()) : new Uint8Array();
+            self.postMessage({trust:pdf.validateTrust(bytes,root,evidence)});
+            return;
+        }
         if (action==="compare") {
             const same=pdf.compare(bytes),changes=[];
             let total=0,budget=4*1024*1024;
@@ -25,7 +37,16 @@ self.onmessage = async ({data}) => {
             self.postMessage({comparison:{same,total,changes}});
             return;
         }
-        if (action==="open" && data.change instanceof Blob) {
+        const unlock=action==="open" && data.change?.file instanceof Blob;
+        if (unlock) {
+            const encrypted=new Uint8Array(await data.change.file.arrayBuffer());
+            try { bytes=pdf.unlock(encrypted,data.change.password).slice(); }
+            catch { self.postMessage({locked:data.change.file,rejected:true}); return; }
+        }
+        if (action==="open" && data.change instanceof Blob && /\.xdp$/i.test(data.change.name)) {
+            if (data.change.size>2097152) throw Error("El límite de XDP es 2 MiB.");
+            bytes=pdf.importXdp(new Uint8Array(await data.change.arrayBuffer())).slice();
+        } else if (action==="open" && data.change instanceof Blob) {
             const file=data.change;
             const head=new Uint8Array(await file.slice(0,1024).arrayBuffer());
             if (String.fromCharCode(...head.subarray(0,5))!=="%PDF-") throw Error("Falta la cabecera PDF.");
@@ -59,6 +80,11 @@ self.onmessage = async ({data}) => {
         let missing = false, words;
         if (["open","sample","formSample","restore","undo","redo","jump"].includes(action)) {
             count = pdf.load(bytes);
+            if (count<0) {
+                if (action!=="open" || unlock) throw Error("No se pudo descifrar el PDF.");
+                self.postMessage({locked:data.change});
+                return;
+            }
             if (data.quiet) return;
         } else if (action==="visual" || action==="proof") {
             const previous=bytes;
@@ -114,7 +140,7 @@ self.onmessage = async ({data}) => {
         let fields;
         try { fields=JSON.parse(pdf.fields(index)); }
         catch { fields={unavailable:true}; }
-        self.postMessage({count,index,info,png,bytes,zoom,missing,words,fields,mode:pdf.mode(),review:pdf.review(),hasOcr:pdf.hasOcr()},bytes ? [png.buffer,bytes.buffer] : [png.buffer]);
+        self.postMessage({count,index,info,png,bytes,zoom,missing,words,fields,original:unlock ? data.change.file : null,mode:pdf.mode(),review:pdf.review(),hasOcr:pdf.hasOcr()},bytes ? [png.buffer,bytes.buffer] : [png.buffer]);
     } catch (error) {
         self.postMessage({error:String(error.message ?? error).slice(0,200)});
     }

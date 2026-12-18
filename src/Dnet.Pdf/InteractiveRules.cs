@@ -9,11 +9,14 @@ public sealed partial class PdfDocument
     {
         private Control[] controlsById=[];
         private readonly Dictionary<int,string> calculations=[];
+        private readonly Dictionary<int,string> validators=[];
+        private readonly Dictionary<int,string> displayScripts=[];
         private enum Format { Parcel, Phone }
         private readonly Dictionary<int,Format> formats=[];
         private readonly List<int> order=[];
         internal int Calculations => calculations.Count;
-        internal int Formats => formats.Count;
+        internal int Formats => formats.Count+displayScripts.Count;
+        internal int Validations => validators.Count;
         internal int OtherRules { get; private set; }
 
         private void ReadRules(Dict form)
@@ -45,7 +48,7 @@ public sealed partial class PdfDocument
                     calculations.Add(c.Id,Source(Get(actions,"/C")));
                     locked.Add(c.Id);
                 }
-                if (actions.ContainsKey("/F") && !locked.Contains(c.Id))
+                if (actions.ContainsKey("/F"))
                 {
                     // Match reviewed formatters exactly, ignoring surrounding whitespace and CRLF.
                     // Never compile a regular expression or execute source supplied by the PDF.
@@ -56,10 +59,16 @@ public sealed partial class PdfDocument
                             formats.Add(c.Id,Format.Parcel); break;
                         case "DEE795A1873C9DF2FBC744F1E651EF9333F5FBEE2094D8FDA3A0E08D45030C6A":
                             formats.Add(c.Id,Format.Phone); break;
-                        default: OtherRules++; break;
+                        default:
+                            if (source.StartsWith("AFNumber_Format",StringComparison.Ordinal) ||
+                                source.StartsWith("AFPercent_Format",StringComparison.Ordinal) ||
+                                source.StartsWith("event.value",StringComparison.Ordinal)) displayScripts.Add(c.Id,source);
+                            else OtherRules++;
+                            break;
                     }
                 }
-                if (actions.ContainsKey("/V") || actions.ContainsKey("/K")) OtherRules++;
+                if (actions.ContainsKey("/V")) validators.Add(c.Id,Source(Get(actions,"/V")));
+                if (actions.ContainsKey("/K")) OtherRules++;
             }
             for (int i=0;i<controls.Count;i++)
                 if (locked.Contains(controls[i].Id)) controls[i]=controls[i] with { Locked=true };
@@ -77,9 +86,9 @@ public sealed partial class PdfDocument
 
         // All results are staged before writing. Do not substitute stale inputs
         // for unresolved dependencies, cycles, private fields or ambiguous names.
-        private void Evaluate(Dictionary<int,string> changes)
+        private Dictionary<int,string> Evaluate(Dictionary<int,string> changes)
         {
-            if (calculations.Count>128 || Calculations+Formats==0) throw Invalid();
+            if (Calculations+Formats+Validations>256 || Calculations>128 || Calculations+Formats+Validations==0) throw Invalid();
             var names=new Dictionary<string,int>(StringComparer.Ordinal);
             foreach (var c in controlsById)
                 if (!names.TryAdd(c.Name,c.Id)) names[c.Name]=-1;
@@ -101,6 +110,17 @@ public sealed partial class PdfDocument
                 changes.Add(id,result);
                 done.Add(id);
             }
+            var display=new Dictionary<int,string>();
+            foreach (var (id,script) in validators)
+                if (changes.TryGetValue(id,out string? input) && PdfReader.AcroCalculation(script,Read,input,true)!="true")
+                    throw new ArgumentException("Rejected form value.");
+            foreach (var (id,script) in displayScripts)
+                if (changes.TryGetValue(id,out string? input))
+                {
+                    string label=PdfReader.AcroCalculation(script,Read,input);
+                    if (label.Length>4096 || (budget-=label.Length)<0 || label.Contains('\0')) throw Invalid();
+                    display.Add(id,label);
+                }
             foreach (var (id,format) in formats)
             {
                 if (!changes.TryGetValue(id,out string? value) || !value.All(char.IsAsciiDigit)) continue;
@@ -111,6 +131,7 @@ public sealed partial class PdfDocument
                     _=>value
                 };
             }
+            return display;
         }
 
         // Work on an isolated copy. The unsigned placeholder is never a downloadable PDF.

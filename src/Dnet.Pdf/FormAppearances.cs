@@ -120,7 +120,7 @@ public sealed partial class PdfDocument
         private static int Number(object? value,int fallback=0) => value==null ? fallback :
             int.TryParse(value as string,NumberStyles.Integer,CultureInfo.InvariantCulture,out int n) ? n : throw Invalid();
 
-        internal void Repair(int page,int at,bool regenerate)
+        internal void Repair(int page,int at,bool regenerate,string? formatted=null)
         {
             if (--remaining<0) throw Invalid();
             var items=(List<object>)Get(doc.Dictionary(doc.pages[page]),"/Annots")!;
@@ -206,7 +206,7 @@ public sealed partial class PdfDocument
                         (flags&131072)!=0,font,style.Size,style.Ink,align,width,height);
                 else
                 {
-                    string text=Label(type=="/Btn" ? Get(mk,"/CA") : value);
+                    string text=type=="/Tx" && !privateValue && formatted!=null ? formatted : Label(type=="/Btn" ? Get(mk,"/CA") : value);
                     bool multiline=type=="/Tx" && (flags&4096)!=0;
                     int cells=type=="/Tx" && !multiline && (flags&16777216)!=0 ? Number(Field("/MaxLen")) : 0;
                     if (cells is <0 or >4096) throw Invalid();

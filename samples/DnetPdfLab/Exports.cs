@@ -33,7 +33,10 @@ public static partial class Exports
     [JSExport("load")]
     public static int Load(byte[] bytes)
     {
-        var next = PdfDocument.Open(bytes);
+        PdfDocument next;
+        try { next=PdfDocument.Open(bytes); }
+        catch (Dnet.Docling.PdfPasswordRequiredException required) { return -required.Revision; }
+        form=null;
         xfa=null;
         mode=next.HasSignatures ? "signed" : next.Restricted ? "protected" : "";
         if (next.HasXfa && mode=="")
@@ -50,7 +53,15 @@ public static partial class Exports
             }
             catch (Exception ex) when (ex is NotSupportedException or System.IO.InvalidDataException or ArgumentException)
             {
-                // Preserve an unsupported template intact, including its original pages.
+                try
+                {
+                    var fixedForm=new PdfDocument.InteractiveForm(next,hybrid:true);
+                    if (fixedForm.Count>0) { form=fixedForm; mode="hybrid"; }
+                }
+                catch (Exception error) when (error is NotSupportedException or System.IO.InvalidDataException or ArgumentException)
+                {
+                    // Incomplete or ambiguous bindings must stay read-only.
+                }
             }
         }
         // Preview the loaded revision directly. A valid page tree can coexist
@@ -59,9 +70,25 @@ public static partial class Exports
         viewer=large ? null : new PdfViewer(bytes,8*1024*1024);
         viewport=large ? new PdfVirtualViewer(bytes,8*1024*1024) : null;
         document=next;
-        form=null;
         return next.PageCount;
     }
+
+    [JSExport("importXdp")]
+    public static byte[] ImportXdp(byte[] packet) => PdfDocument.OpenXdpSession(packet).SaveDynamic();
+
+    [JSExport("unlock")]
+    public static byte[] Unlock(byte[] bytes,string password) =>
+        Bounded(PdfDocument.OpenEncrypted(bytes,password).Save());
+
+    [JSExport("protect")]
+    public static byte[] Protect(byte[] bytes,string password,string owner,int permissions)
+    {
+        if (mode is not ("" or "xfa" or "hybrid")) throw new NotSupportedException();
+        return Bounded(PdfDocument.Open(bytes).SaveEncrypted(password,owner,(PdfPermissions)permissions));
+    }
+
+    private static byte[] Bounded(byte[] bytes) =>
+        bytes.Length<=32*1024*1024 ? bytes : throw new InvalidOperationException();
 
     [JSExport("mode")]
     public static string Mode() => mode;
@@ -70,7 +97,29 @@ public static partial class Exports
     public static string Review()
     {
         if (mode!="signed") return "";
-        var metadata=Viewer.Preview.Metadata;
+        return Describe(Viewer.Preview.Metadata,false);
+    }
+
+    [JSExport("validateTrust")]
+    public static string ValidateTrust(byte[] pdf,byte[] root,byte[] evidence)
+    {
+        if (mode!="signed") throw new NotSupportedException();
+        if (root.Length is 0 or >131072) throw new ArgumentException();
+        if (root[0]!=0x30)
+        {
+            const string begin="-----BEGIN CERTIFICATE-----",end="-----END CERTIFICATE-----";
+            string pem=System.Text.Encoding.ASCII.GetString(root).Trim();
+            if (!pem.StartsWith(begin,StringComparison.Ordinal) || !pem.EndsWith(end,StringComparison.Ordinal))
+                throw new ArgumentException();
+            root=Convert.FromBase64String(pem[begin.Length..^end.Length]);
+        }
+        var result=PdfDocument.OfflineReview(pdf,root,evidence);
+        string fingerprint=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(root));
+        return "Raíz SHA-256 · "+fingerprint+"\n"+Describe(result,true);
+    }
+
+    private static string Describe(System.Collections.Generic.IReadOnlyDictionary<string,string> metadata,bool trust)
+    {
         var lines=new System.Collections.Generic.List<string>();
         foreach (var (key,coverage) in metadata)
         {
@@ -80,10 +129,29 @@ public static partial class Exports
             metadata.TryGetValue(prefix+".integrity",out var result);
             string check=result switch { "verified"=>"integridad verificada", "invalid"=>"firma inválida", _=>"sin verificar" };
             string scope=coverage switch { "whole-file"=>"archivo completo","partial"=>"revisión anterior",_=>"cobertura sin confirmar" };
-            lines.Add(prefix[10..]+" · "+check+" · "+scope);
+            var name=new string(prefix[10..].Take(80).Where(c=>!char.IsControl(c) &&
+                char.GetUnicodeCategory(c)!=System.Globalization.UnicodeCategory.Format).ToArray());
+            string line="Firma "+(lines.Count+1)+" ("+name+") · "+check+" · "+scope;
+            if (trust)
+            {
+                metadata.TryGetValue(prefix+".chain",out var chain);
+                metadata.TryGetValue(prefix+".revocation",out var status);
+                line+="\n"+(result!="verified" ? "Certificado sin verificar" : chain switch
+                {
+                    "trusted" when status=="good"=>"Cadena verificada · sin revocación según la evidencia",
+                    "revoked"=>"Certificado revocado",
+                    "revocation-unknown"=>"Cadena hasta la raíz · revocación desconocida",
+                    "time-invalid"=>"Certificado fuera de vigencia",
+                    "usage-invalid"=>"Uso de certificado no válido",
+                    "untrusted"=>"Sin ruta a la raíz seleccionada",
+                    _=>"Certificado sin verificar"
+                });
+                if (metadata.TryGetValue(prefix+".certificateSha256",out var digest)) line+="\nCertificado SHA-256 · "+digest;
+            }
+            lines.Add(line);
             if (lines.Count==32) break;
         }
-        return string.Join("\n",lines);
+        return lines.Count==0 ? "Sin firmas comprobables." : string.Join("\n",lines);
     }
 
     private static PdfViewer Viewer => viewer ??= new PdfViewer(Current.Save(),8*1024*1024);
@@ -239,6 +307,7 @@ public static partial class Exports
             json.WriteNumber("count",form.Count);
             json.WriteNumber("calculations",form.Calculations);
             json.WriteNumber("formats",form.Formats);
+            json.WriteNumber("validations",form.Validations);
             json.WriteNumber("otherRules",form.OtherRules);
             json.WriteNumber("width",crop.Width);
             json.WriteNumber("height",crop.Height);
@@ -288,7 +357,7 @@ public static partial class Exports
     [JSExport("fill")]
     public static byte[] Fill(string edits,byte[] font,bool calculate)
     {
-        if (mode is not ("" or "xfa")) throw new NotSupportedException();
+        if (mode is not ("" or "xfa" or "hybrid")) throw new NotSupportedException();
         if (edits.Length>1048576) throw new ArgumentException();
         using var input=System.Text.Json.JsonDocument.Parse(edits,new System.Text.Json.JsonDocumentOptions{MaxDepth=3});
         var changes=new System.Collections.Generic.Dictionary<int,string>();

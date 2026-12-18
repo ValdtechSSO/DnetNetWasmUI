@@ -5,22 +5,24 @@ namespace Dnet.Docling;
 internal sealed partial class PdfReader
 {
     // AcroForm shares the bounded scalar parser, never the XFA node resolver.
-    internal static string AcroCalculation(string source,Func<string,string> read) =>
-        FormCalc.AcroCalculation(source,read);
+    internal static string AcroCalculation(string source,Func<string,string> read,string? input=null,bool validate=false) =>
+        FormCalc.AcroCalculation(source,read,input,validate);
 
     private sealed partial class FormCalc
     {
-        internal static string AcroCalculation(string source,Func<string,string> read) =>
-            new CalculationScript(new FormCalc([],[],[],null,null),source,"",0,read).Run();
+        internal static string AcroCalculation(string source,Func<string,string> read,string? input=null,bool validate=false) =>
+            new CalculationScript(new FormCalc([],[],[],null,null),source,"",0,read,input,validate).Run();
 
         // Calculation statements share the SOM resolver, cycle detection and work budget with FormCalc.
         // No general property lookup, host calls, code generation, prototype chain or object mutation.
-        private sealed class CalculationScript(FormCalc owner,string source,string scope,int nesting,Func<string,string>? read=null)
+        private sealed class CalculationScript(FormCalc owner,string source,string scope,int nesting,Func<string,string>? read=null,
+            string? input=null,bool validate=false)
         {
             private readonly Dictionary<string,Scalar> locals=new(StringComparer.Ordinal);
             private readonly HashSet<string> constants=new(StringComparer.Ordinal);
             private int at;
             private string? output;
+            private bool accepted=true;
 
             private readonly record struct Scalar(double Value,string? Literal=null,string[]? Nodes=null,bool Boolean=false)
             {
@@ -43,6 +45,7 @@ internal sealed partial class PdfReader
                     Statement(0,true);
                     Skip();
                 }
+                if (validate) return accepted && source.Length!=0 ? "true" : "false";
                 return output ?? throw Invalid();
             }
 
@@ -149,7 +152,23 @@ internal sealed partial class PdfReader
                     if (locals.Count>=64 || name is "this" or "Math" or "xfa" || !locals.TryAdd(name,value)) throw Invalid();
                     if (constant) constants.Add(name);
                 }
-                else if (read!=null && Take("AFSimple_Calculate"))
+                else if (validate && Take("AFRange_Validate"))
+                {
+                    Need("(");
+                    bool lower=Expression(depth+1,run).Truth;
+                    double min=Argument(depth+1,run).Numeric;
+                    bool upper=Argument(depth+1,run).Truth;
+                    double max=Argument(depth+1,run).Numeric;
+                    Need(")");
+                    if (run && !string.IsNullOrWhiteSpace(input))
+                    {
+                        double n=Scalar.String(input).Numeric;
+                        accepted=(!lower || n>=min) && (!upper || n<=max);
+                    }
+                }
+                else if (input!=null && !validate && Take("AFNumber_Format")) FormatNumber(depth,run,false);
+                else if (input!=null && !validate && Take("AFPercent_Format")) FormatNumber(depth,run,true);
+                else if (read!=null && input==null && Take("AFSimple_Calculate"))
                 {
                     Need("(");
                     string operation=Quoted();
@@ -178,10 +197,15 @@ internal sealed partial class PdfReader
                 else if (read!=null ? Take("event") : Take("this"))
                 {
                     Need(".");
-                    Need(read!=null ? "value" : "rawValue");
+                    Need(validate ? "rc" : read!=null ? "value" : "rawValue");
                     Need("=");
                     var value=Expression(depth+1,run);
-                    if (run) output=value.Text;
+                    if (run && validate)
+                    {
+                        if (!value.Boolean) throw Invalid();
+                        accepted=value.Truth;
+                    }
+                    else if (run) output=value.Text;
                 }
                 else
                 {
@@ -293,8 +317,15 @@ internal sealed partial class PdfReader
                         "max"=>Math.Max(a.Numeric,b.Numeric),"min"=>Math.Min(a.Numeric,b.Numeric),
                         "round"=>Math.Floor(a.Numeric+.5),"floor"=>Math.Floor(a.Numeric),
                         "ceil"=>Math.Ceiling(a.Numeric),"abs"=>Math.Abs(a.Numeric),
+                        "sqrt"=>Math.Sqrt(a.Numeric),"trunc"=>Math.Truncate(a.Numeric),
                         "pow"=>Math.Pow(a.Numeric,b.Numeric), _=>throw Invalid()
                     });
+                }
+                else if (input!=null && Take("event"))
+                {
+                    Need(".");
+                    Need("value");
+                    value=Scalar.String(output ?? input);
                 }
                 else if (read!=null && (Take("this") ? RequireField() : Take("getField")))
                 {
@@ -311,19 +342,32 @@ internal sealed partial class PdfReader
                 else if (read==null && Take("xfa"))
                 {
                     Need(".");
-                    Need("resolveNodes");
+                    bool single=Take("resolveNode");
+                    if (!single) Need("resolveNodes");
                     Need("(");
                     string path=Quoted();
                     Need(")");
                     if (path.Length>512) throw Invalid();
                     string Component(string name)
                     {
-                        string id=name.EndsWith("[*]",StringComparison.Ordinal) ? name[..^3] : name;
+                        int open=name.IndexOf('[');
+                        string id=open<0 ? name : name[..open];
                         if (id.Length==0 || !Letter(id[0]) || !id.All(Part)) throw Invalid();
-                        return name==id ? name+"[0]" : name;
+                        if (open<0) return name+"[0]";
+                        if (!single && name[open..]=="[*]") return name;
+                        if (!name.EndsWith(']') || !int.TryParse(name.AsSpan(open+1,name.Length-open-2),
+                            NumberStyles.None,CultureInfo.InvariantCulture,out int index) || index>9999) throw Invalid();
+                        return id+"["+index.ToString(CultureInfo.InvariantCulture)+"]";
                     }
                     string pattern=string.Join(".",path.Split('.').Select(Component));
-                    value=new Scalar(0,Nodes:run ? owner.Matches(pattern).ToArray() : []);
+                    if (single)
+                    {
+                        Need(".");
+                        Need("rawValue");
+                        if (run) value=Scalar.String(owner.Resolve(owner.FindPath(scope,pattern,false,false),nesting+1).Text);
+                        else value=default;
+                    }
+                    else value=new Scalar(0,Nodes:run ? owner.Matches(pattern).ToArray() : []);
                 }
                 else
                 {
@@ -371,6 +415,38 @@ internal sealed partial class PdfReader
                             value=Scalar.String(owner.Resolve(value.Nodes[(int)index],nesting+1).Text);
                         }
                     }
+                    else if (member is "slice" or "substring")
+                    {
+                        double start=Expression(depth+1,run).Numeric;
+                        double? end=Take(",") ? Expression(depth+1,run).Numeric : null;
+                        Need(")");
+                        if (!run) continue;
+                        string s=value.Literal ?? throw Invalid();
+                        int Index(double n)
+                        {
+                            n=Math.Truncate(n);
+                            if (member=="slice" && n<0) n+=s.Length;
+                            return (int)Math.Clamp(n,0,s.Length);
+                        }
+                        int a=Index(start),b=end==null ? s.Length : Index(end.Value);
+                        if (member=="substring" && b<a) (a,b)=(b,a);
+                        value=Scalar.String(s[a..Math.Max(a,b)]);
+                    }
+                    else if (member is "includes" or "startsWith" or "endsWith" or "indexOf")
+                    {
+                        string part=Expression(depth+1,run).Text;
+                        Need(")");
+                        if (!run) continue;
+                        string s=value.Literal ?? throw Invalid();
+                        if ((owner.work-=s.Length+part.Length)<0) throw Invalid();
+                        value=member switch
+                        {
+                            "includes"=>Scalar.Bool(s.Contains(part,StringComparison.Ordinal)),
+                            "startsWith"=>Scalar.Bool(s.StartsWith(part,StringComparison.Ordinal)),
+                            "endsWith"=>Scalar.Bool(s.EndsWith(part,StringComparison.Ordinal)),
+                            _=>Scalar.Number(s.IndexOf(part,StringComparison.Ordinal))
+                        };
+                    }
                     else if (member=="toFixed")
                     {
                         double digits=Expression(depth+1,run).Numeric;
@@ -391,6 +467,37 @@ internal sealed partial class PdfReader
                     }
                 }
                 return run ? value : default;
+            }
+
+            private void FormatNumber(int depth,bool run,bool percent)
+            {
+                Need("(");
+                double places=Expression(depth+1,run).Numeric;
+                double style=Argument(depth+1,run).Numeric;
+                double negative=0;
+                string symbol=percent ? "%" : "";
+                bool before=false;
+                if (!percent)
+                {
+                    negative=Argument(depth+1,run).Numeric;
+                    double currencyStyle=Argument(depth+1,run).Numeric;
+                    symbol=Argument(depth+1,run).Text;
+                    before=Argument(depth+1,run).Truth;
+                    if (currencyStyle!=0 || symbol.Length>32) throw Invalid();
+                }
+                Need(")");
+                if (!run) return;
+                if (places is <0 or >12 || (int)places!=places || style is not (0 or 1 or 2 or 3) ||
+                    negative is not (0 or 2)) throw Invalid();
+                if (string.IsNullOrWhiteSpace(input)) { output=""; return; }
+                double number=Scalar.String(input).Numeric*(percent ? 100 : 1);
+                string digits=Fixed(Math.Abs(number),(int)places);
+                int whole=digits.Length-(places==0 ? 0 : (int)places+1);
+                if (style>=2) digits=digits.Replace('.',',');
+                if (style is 0 or 2)
+                    for (int i=whole-3;i>0;i-=3) digits=digits.Insert(i,style==0 ? "," : ".");
+                output=before ? symbol+digits : digits+symbol;
+                if (number<0) output=negative==2 ? "("+output+")" : "-"+output;
             }
 
             private static string Fixed(double number,int digits)

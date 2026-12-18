@@ -14,13 +14,18 @@ internal sealed partial class PdfReader
     {
         var reader = new PdfReader(new PdfInput(owned)) { editing=true,xfaHandlers=calculations,scriptHost=host };
         var root = reader.Index(null);
-        reader.ReadFields(root,values,importingXfa:true);
-        if (reader.xfaFormulas==null || !reader.metadata.ContainsKey("xfa.layout") ||
-            reader.metadata.Keys.Any(k=>k.StartsWith("xfa.invalid.",StringComparison.Ordinal) ||
+        return reader.CompleteLayout(root,values);
+    }
+
+    private Dict CompleteLayout(Dict root,IReadOnlyDictionary<string,string>? values)
+    {
+        ReadFields(root,values,importingXfa:true);
+        if (xfaFormulas==null || !metadata.ContainsKey("xfa.layout") ||
+            metadata.Keys.Any(k=>k.StartsWith("xfa.invalid.",StringComparison.Ordinal) ||
                 k.StartsWith("xfa.unresolved.",StringComparison.Ordinal) ||
                 k.StartsWith("compatibility.xfa-",StringComparison.Ordinal)) || root.Get("/Pages") is not Dict pages)
             throw new NotSupportedException("Expected a complete dynamic XFA layout with supported calculations.");
-        if (values!=null && reader.applied.Count!=values.Count)
+        if (values!=null && applied.Count!=values.Count)
             throw new ArgumentException("Unknown or noneditable XFA field.",nameof(values));
         return pages;
     }

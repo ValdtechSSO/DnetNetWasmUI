@@ -20,11 +20,11 @@ public sealed partial class PdfDocument
         internal IEnumerable<Control> Page(int index) => controls.Where(c=>c.Page==index);
         internal int Count => fields.Count;
 
-        internal InteractiveForm(PdfDocument source)
+        internal InteractiveForm(PdfDocument source,bool hybrid=false)
         {
             doc=source;
             if (doc.Restricted ||
-                Get(doc.catalog,"/AcroForm") is not Dict form || form.ContainsKey("/XFA") ||
+                Get(doc.catalog,"/AcroForm") is not Dict form || form.ContainsKey("/XFA")!=hybrid ||
                 Get(form,"/Fields") is not List<object> roots) return;
             var tree=new HashSet<Dict>();
             int budget=65536;
@@ -52,6 +52,7 @@ public sealed partial class PdfDocument
                 }
             }
             ReadRules(form);
+            if (hybrid) BindHybrid();
         }
 
         private object? Get(Dict node,string key) => doc.Resolve(node.Get(key));
@@ -156,7 +157,8 @@ public sealed partial class PdfDocument
             doc.Writable();
             if (changes.Keys.Any(id=>(uint)id>=fields.Count || controlsById[id].Locked ||
                 controlsById[id].Kind=="signature")) throw Invalid();
-            if (calculate) Evaluate(changes);
+            if (hybridPaths!=null) UpdateHybrid(changes);
+            var display=calculate ? Evaluate(changes) : null;
             if (changes.Count==0) throw Invalid();
             var updates=new Dictionary<string,string>();
             var paths=xfa?.Current.FieldNames.ToDictionary(x=>x.Value,x=>x.Key);
@@ -191,7 +193,7 @@ public sealed partial class PdfDocument
                         widget.Remove("/RV");
                         widget.Remove("/I");
                     }
-                    writer.Repair(item.Page,item.Slot,false);
+                    writer.Repair(item.Page,item.Slot,false,display?.GetValueOrDefault(control.Id));
                 }
             }
             if (xfa==null) return writer.Finish().Save();

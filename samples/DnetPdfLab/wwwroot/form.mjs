@@ -119,8 +119,8 @@ export function formEditor(refresh, apply, closeVisual, signature) {
         $("fieldDetail").replaceChildren();
         selected=-1; detail=null; entries=[];
         $("signatureTools").hidden=$("fieldPolicy").hidden=true;
-        $("rules").hidden=!(model?.calculations || model?.formats);
-        $("ruleCount").textContent="Aplicar reglas en C# · "+(model?.calculations ?? 0)+" cálculos y "+(model?.formats ?? 0)+" formatos";
+        $("rules").hidden=!(model?.calculations || model?.formats || model?.validations);
+        $("ruleCount").textContent="Aplicar reglas en C# · "+(model?.calculations ?? 0)+" cálculos, "+(model?.formats ?? 0)+" formatos y "+(model?.validations ?? 0)+" validaciones";
         $("otherRules").hidden=!model?.otherRules;
         $("otherRules").textContent="Hay reglas adicionales de formato o validación que no se ejecutarán.";
         toggle.hidden=!model?.count;

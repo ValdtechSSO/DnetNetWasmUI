@@ -32,8 +32,9 @@ function clearEarly() {
 let worker, current, imageUrl, mode = "open", pending, page = 0, count = 0, zoom = 1;
 
 const visual=visualEditor((action,change)=>request(action,page,zoom,action==="proof" ? current : undefined,undefined,change),message);
-let policy="";
+let policy="", encryptedSource, lockedFile;
 const form=formEditor(controls,saveForm,visual.close,(action,change)=>{
+    if (encryptedSource) return message("No se puede firmar una copia descifrada desde el Lab.",true);
     if (change.file?.size>32768) return message("La firma CMS supera los 32 KiB.",true);
     request(action,page,zoom,undefined,undefined,change);
 });
@@ -55,6 +56,7 @@ function controls() {
         const key = button.dataset.edit ?? button.id;
         if (key === "stop" || key === "docs") continue;
         button.disabled = !!pending ||
+            encryptedSource && key==="extract" ||
             !!policy && (button.hasAttribute("data-edit") || key==="direct" || key==="merge") ||
             form.dirty && !["save","applyForm","discardForm","fieldPrev","fieldNext","thumbnails"].includes(key) ||
             !current && !["open","sample"].includes(key)
@@ -64,6 +66,8 @@ function controls() {
     }
     visual.busy(!!pending);
     form.update(!!pending);
+    if (encryptedSource) $("prepare").disabled=$("sign").disabled=true;
+    $("trustTools").inert=!!pending;
     $("stop").hidden = !pending;
     $("canvas").setAttribute("aria-busy",String(!!pending));
 }
@@ -108,16 +112,32 @@ function receive({data}) {
     clearEarly();
     if (data.error) {
         if (pending.action === "thumbnails") $("overview").close();
-        reset(pending.action==="sign" ? "La firma CMS no corresponde a esta revisión o no es compatible. Se conserva el PDF anterior." :
+        reset(pending.action==="protect" ? "No se pudo cifrar esta copia. No se descargó ningún archivo." :
+            pending.action==="validateTrust" ? "No se pudo comprobar el certificado. Revisa la raíz y las pruebas de revocación." :
+            pending.action==="sign" ? "La firma CMS no corresponde a esta revisión o no es compatible. Se conserva el PDF anterior." :
             pending.action==="prepare" ? "No se puede preparar este campo de firma." :
             pending.action==="fill" && $("calculate").checked ? "No se pudieron aplicar todas las reglas. Revisa los valores, dependencias y fórmulas. Se conservan los cambios pendientes." :
-            pending.action==="fill" && policy==="xfa" ? "No se pudo actualizar el conjunto de datos XFA. Comprueba los valores y enlaces. Se conservan los cambios pendientes." :
+            pending.action==="fill" && (policy==="xfa" || policy==="hybrid") ? "No se pudo actualizar el conjunto de datos XFA. Comprueba los valores y enlaces. Se conservan los cambios pendientes." :
             pending.action==="fill" ? "No se pudieron aplicar los campos. Se conservan tus cambios pendientes. Revisa la longitud, los caracteres y el tamaño del PDF." : "No se pudo completar la operación. Se conserva la copia anterior. "+data.error,true);
         return;
     }
     const {action,name,start,jump,downloadAfter} = pending;
     pending = null;
-    if (data.payload) {
+    if (data.locked) {
+        // The rejected file must never replace the previous worker's page count.
+        reset("El archivo requiere una contraseña.");
+        lockedFile=data.locked;
+        $("unlockError").textContent=data.rejected ? "Contraseña incorrecta, permisos insuficientes o cifrado no compatible." : "";
+        $("unlockDialog").showModal();
+        return;
+    }
+    if (data.encrypted) {
+        download(data.encrypted,"documento-cifrado.pdf");
+        message("Copia cifrada descargada. La copia de trabajo sigue abierta.");
+    } else if (data.trust) {
+        $("trustReport").textContent=data.trust;
+        message("Comprobación local terminada.");
+    } else if (data.payload) {
         download(data.payload,"datos-para-firmar.bin","application/octet-stream");
         message("Firma los datos sin cambiar el PDF ni el campo seleccionado.");
     } else if (data.comparison) {
@@ -141,6 +161,12 @@ function receive({data}) {
         const before = current?.length;
         if (data.bytes) {
             if (action === "open" || action === "sample" || action==="formSample" || action==="sign") {
+                encryptedSource=data.original;
+                $("decrypted").hidden=!encryptedSource;
+                $("decrypted").textContent=data.mode==="unsupported"
+                    ? "Copia de lectura descifrada. Descargar conserva el PDF cifrado original."
+                    : "Copia de trabajo descifrada. Descargar requiere nuevas contraseñas. Las exportaciones a otros formatos se guardan sin cifrar.";
+                $("trustRoot").value=$("evidence").value=$("trustReport").textContent="";
                 undo.length=redo.length=0;
                 label="Original";
             } else if (action==="undo") selectVersion(undo.length-1);
@@ -167,10 +193,13 @@ function receive({data}) {
         $("page").src = imageUrl;
         $("page").hidden = false;
         policy=data.mode;
+        $("protect").hidden=!!policy && !["hybrid","xfa"].includes(policy);
+        $("trustTools").hidden=policy!=="signed";
         $("protection").hidden=!policy;
         $("protection").textContent=({
-            signed:"Firmas · Solo lectura. Se conserva el original. Identidad y confianza sin validar.\n"+data.review,
+            signed:"Firmas · Solo lectura. Se conserva el original. Valida la cadena con una raíz local.\n"+data.review,
             protected:"PDF protegido · Solo lectura.",
+            hybrid:"Formulario híbrido · Se actualizan los campos de la página y los datos XFA.",
             xfa:"Formulario XFA · Al aplicar se recalculan los campos y se conserva la plantilla dinámica.",
             unsupported:"XFA no compatible con la edición · Solo lectura."
         })[policy] ?? "";
@@ -178,7 +207,7 @@ function receive({data}) {
         if (!["visual","fill"].includes(action)) $("canvas").scrollTo(0,0);
         if (editing && action==="visual") request("items");
         const size = n => (n/1024).toFixed(1)+" KiB";
-        if (downloadAfter) download(current,"documento.pdf");
+        if (downloadAfter) saveCopy();
         if (action==="sign") message("Firma incorporada. Descarga el PDF firmado.");
         else if (action==="fill") message("Cambios aplicados. El formulario sigue siendo interactivo.");
         else if (data.fields?.unavailable) message("Vista disponible. No se pudieron leer los campos.",true);
@@ -274,7 +303,11 @@ $("versions").onclick=()=>showHistory(timeline(),undo.length,i=>{
     const target=timeline()[i];
     request("jump",target.page,zoom,target.bytes,undefined,i);
 });
-for (const id of ["open","merge","compare"]) $(id).onclick = () => { mode = id; $("file").click(); };
+for (const id of ["open","merge","compare"]) $(id).onclick = () => {
+    mode=id;
+    $("file").accept=id==="open" ? ".pdf,.xdp,application/pdf" : ".pdf,application/pdf";
+    $("file").click();
+};
 $("file").onchange = async () => {
     const file = $("file").files[0],action=mode;
     $("file").value = "";
@@ -291,7 +324,50 @@ $("file").onchange = async () => {
 };
 for (const button of document.querySelectorAll("[data-office]"))
     button.onclick=()=>request("office",page,zoom,undefined,undefined,button.dataset.office);
-$("save").onclick = () => form.dirty ? saveForm(true) : download(current,"documento.pdf");
+function saveCopy() {
+    if (encryptedSource && policy==="unsupported") download(encryptedSource,"original.pdf");
+    else if (encryptedSource) showEncryption();
+    else download(current,"documento.pdf");
+}
+$("save").onclick = () => form.dirty ? saveForm(true) : saveCopy();
+function showEncryption() {
+    $("encryptError").textContent="";
+    $("encryptDialog").showModal();
+}
+$("protect").onclick=showEncryption;
+$("cancelEncrypt").onclick=()=>$("encryptDialog").close();
+$("encryptDialog").onclose=()=>$("encryptForm").reset();
+$("encryptForm").onsubmit=event=>{
+    event.preventDefault();
+    const user=$("userPassword").value,owner=$("ownerPassword").value;
+    if (user===owner || ![user,owner].every(s=>/^[ -~]{1,127}$/.test(s))) {
+        $("encryptError").textContent="Usa dos contraseñas ASCII distintas.";
+        return;
+    }
+    const permissions=Number($("encryptForm").elements.namedItem("rights").value);
+    $("encryptForm").reset();
+    $("encryptDialog").close();
+    request("protect",page,zoom,current,undefined,{user,owner,permissions});
+};
+$("cancelUnlock").onclick=()=>$("unlockDialog").close();
+$("unlockDialog").onclose=()=>{
+    if (!$("unlockDialog").open) { $("unlockForm").reset(); lockedFile=undefined; }
+};
+$("unlockForm").onsubmit=event=>{
+    event.preventDefault();
+    const file=lockedFile,password=$("openPassword").value;
+    $("openPassword").value="";
+    $("unlockDialog").close();
+    request("open",0,1,undefined,file.name,{file,password});
+};
+$("trustRoot").onchange=$("evidence").onchange=()=>$("trustReport").textContent="";
+$("validateTrust").onclick=()=>{
+    const root=$("trustRoot").files[0],files=Array.from($("evidence").files);
+    $("trustReport").textContent="";
+    if (!root?.size || root.size>131072 || files.length>16 || files.reduce((total,file)=>total+file.size,0)>4194304)
+        return message("Selecciona una raíz de hasta 128 KiB y hasta 16 archivos de evidencia, con un máximo total de 4 MiB.",true);
+    request("validateTrust",page,zoom,current,undefined,{root,evidence:new Blob(files)});
+};
 $("formSample").onclick = () => request("formSample",0,1,undefined,"Formulario.pdf");
 for (const [action,stack] of [["undo",undo],["redo",redo]]) {
     $(action).onclick = () => {

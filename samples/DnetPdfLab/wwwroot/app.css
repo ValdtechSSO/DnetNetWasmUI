@@ -107,3 +107,15 @@ details[open]>*:not(summary){display:block;width:100%;margin-top:7px}
 #rules input{width:17px;height:17px;flex-shrink:0;accent-color:#14695f}
 #fieldLayer .field [aria-readonly=true]{background:#edf0f2;border-color:#94a1aa;color:#49555f}
 #fieldLayer input.signature:not([aria-readonly=true]){background:#fff6dd;border-color:#b28832;cursor:pointer}
+
+#protect{width:100%;margin-top:10px}
+#decrypted,#trustReport{font-size:13px;white-space:pre-line;overflow-wrap:anywhere}
+#decrypted{margin:10px 0;color:#754616}
+#trustTools[hidden]{display:none}
+#trustTools input{max-width:100%;font-size:12px}
+#unlockForm,#encryptForm{display:grid;gap:14px}
+#unlockForm p,#encryptForm p,#encryptForm fieldset{margin:0}
+#unlockError,#encryptError{color:#ad3525}
+#unlockError:empty,#encryptError:empty,#trustReport:empty{display:none}
+#encryptForm input[type=radio]{width:auto;accent-color:#14695f}
+#unlockForm label,#encryptForm label{font-size:14px;color:#293d43}

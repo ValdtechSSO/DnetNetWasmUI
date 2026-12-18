@@ -35,6 +35,23 @@ public sealed record PdfSignatureReview(string Name,string Coverage,int CoveredE
 
 public sealed partial class PdfDocument
 {
+    // Managed path checks for hosts without an OS certificate store.
+    internal static IReadOnlyDictionary<string,string> OfflineReview(byte[] pdf,byte[] root,byte[] evidence)
+    {
+        if (root.Length is 0 or >131072 || evidence.Length>4194304 || pdf.Length>MaxBytes)
+            throw new ArgumentException();
+        var trust=new PdfArchiveTrust(new PdfArchivePolicy(
+            [new PdfArchiveAnchor(root,DateTimeOffset.MinValue,DateTimeOffset.MaxValue)]),DateTimeOffset.UtcNow,null);
+        var entries=new System.Formats.Asn1.AsnReader(evidence,System.Formats.Asn1.AsnEncodingRules.DER);
+        int count=0;
+        while (entries.HasData)
+        {
+            if (++count>16) throw new ArgumentException();
+            trust.AddEvidence("/Revocation",entries.ReadEncodedValue());
+        }
+        return PdfReader.Read(new PdfInput(pdf),checkChain:trust.Check,addEvidence:trust.AddEvidence,allowBlank:true).Metadata;
+    }
+
     /// <summary>Checks named signatures and document timestamps against explicit DER roots, the embedded DSS
     /// and optional additional CRLs or OCSP responses. No network lookups. Requires platform X509 support.</summary>
     public static IReadOnlyList<PdfSignatureReview> ReviewSignatures(byte[] pdf,IReadOnlyList<byte[]> trustedRoots,
