@@ -3,7 +3,8 @@
 # wasm-opt -Oz) served by nginx under BASE_PATH. Built and deployed by .github/workflows/deploy-showcase.yml.
 #   docker build -f Dockerfile.showcase -t dnetnetwasmui-showcase .
 #   docker run --rm -p 8088:80 dnetnetwasmui-showcase        → http://localhost:8088/netwasm/
-# The same image serves the trace viewer (samples/Dnet.NetWasm.TraceViewer) under BASE_PATH/trace-viewer/.
+# The same image serves the trace viewer (samples/Dnet.NetWasm.TraceViewer) under BASE_PATH/trace-viewer/, and the labs under
+# BASE_PATH/dnet-image-lab/, BASE_PATH/dnet-doc-lab/ and BASE_PATH/dnet-pdf-lab/.
 ARG BASE_PATH=/netwasm
 
 # NetWasm's host tools (compiler, wasm-ld, wasm-opt, Node) exist for glibc only, so the SDK image is Ubuntu, not Alpine.
@@ -97,6 +98,17 @@ RUN dotnet publish samples/DnetDocLab -c Release -o /dnet-doc-lab \
     && test -f /dnet-doc-lab/pdf-view.mjs && test ! -d /dnet-doc-lab/viewer \
     && dotnet run --project tools/deploy/OptimizeShowcaseSite/OptimizeShowcaseSite.csproj -c Release -- /dnet-doc-lab
 
+# DnetPdfLab: the editor, its worker and the .NET runtime of its optional script interpreter (scripts/_framework). Without
+# node_modules the optional OCR assets are not built in, and the Lab hides its OCR tools.
+COPY samples/DnetPdfLab/ samples/DnetPdfLab/
+RUN dotnet publish samples/DnetPdfLab -c Release -o /dnet-pdf-lab \
+        -p:EnableSourceLink=false -p:EnableSourceControlManagerQueries=false \
+    && test -f /dnet-pdf-lab/browser/DnetPdfLab.wasm \
+    && test -f /dnet-pdf-lab/worker.mjs \
+    && test -f /dnet-pdf-lab/scripts/_framework/dotnet.js \
+    && test -f /dnet-pdf-lab/ocr/LiberationSansRegular.ttf \
+    && dotnet run --project tools/deploy/OptimizeShowcaseSite/OptimizeShowcaseSite.csproj -c Release -- /dnet-pdf-lab
+
 # Alpine's official nginx + nginx-mod-http-brotli pair serves pre-compressed .br files via brotli_static with automatic .gz fallback.
 FROM alpine:3.21
 ARG BASE_PATH
@@ -111,6 +123,7 @@ COPY --from=publish /site/ /usr/share/nginx/html${BASE_PATH}/
 COPY --from=publish /dnet-image-lab/ /usr/share/nginx/html${BASE_PATH}/dnet-image-lab/
 COPY --from=publish /trace-viewer/ /usr/share/nginx/html${BASE_PATH}/trace-viewer/
 COPY --from=publish /dnet-doc-lab/ /usr/share/nginx/html${BASE_PATH}/dnet-doc-lab/
+COPY --from=publish /dnet-pdf-lab/ /usr/share/nginx/html${BASE_PATH}/dnet-pdf-lab/
 RUN envsubst '${NETWASM_BASE_PATH}' < /etc/nginx/templates/default.conf.template > /etc/nginx/http.d/default.conf \
     && nginx -t
 EXPOSE 80

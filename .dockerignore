@@ -1,5 +1,5 @@
 # Dockerfile.showcase needs the build files at the root, src/, the showcase, its transit engine, the trace viewer, its engine
-# and tools/deploy. DnetImageLab also needs the pinned reference binaries.
+# and tools/deploy. DnetImageLab also needs the pinned reference binaries. DnetPdfLab builds from src/ and its own folder.
 .git
 .github
 .vs
@@ -20,6 +20,7 @@ samples/*
 !samples/TraceViewer.Engine
 !samples/DnetImageLab
 !samples/DnetDocLab
+!samples/DnetPdfLab
 tools/*
 !tools/DnetIndexedDb.Generator
 !tools/deploy

@@ -87,7 +87,10 @@ public sealed partial class SubPathHostingTests
         var template = File.ReadAllText(Path.Combine(ShowcaseServer.FindRoot(), "tools/deploy/showcase.nginx.conf.template"));
         var policies = CspHeader().Matches(template).Select(m => m.Groups[1].Value).Distinct().ToArray();
         Assert.Equal([ContentSecurityPolicy.Showcase, ContentSecurityPolicy.TraceViewer, ContentSecurityPolicy.DnetImageLab,
-            ContentSecurityPolicy.DnetDocLab], policies);
+            ContentSecurityPolicy.DnetDocLab, ContentSecurityPolicy.DnetPdfLab], policies);
+        // The PDF Lab's header is its page's policy and frame-ancestors: what the page enforces does not change.
+        var page = File.ReadAllText(Path.Combine(ShowcaseServer.FindRoot(), "samples/DnetPdfLab/wwwroot/index.html"));
+        Assert.Contains($"content=\"{ContentSecurityPolicy.DnetPdfLab.Replace("; frame-ancestors 'none'", "", StringComparison.Ordinal)}\"", page);
     }
 
     private static Regex AppUrl(string page) => new($"^https?://[^/]+/netwasm/{page}(\\?|$)");

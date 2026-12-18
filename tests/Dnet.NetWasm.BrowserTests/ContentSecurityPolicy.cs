@@ -29,6 +29,14 @@ internal static class ContentSecurityPolicy
 
     internal const string DnetDocLab = Strict + " dnet-doc-lab-worker";
 
+    /// <summary>
+    /// The policy the deployed DnetPdfLab sends under /netwasm/dnet-pdf-lab/: its page's own (samples/DnetPdfLab/wwwroot/index.html),
+    /// without Trusted Types, plus frame-ancestors.
+    /// </summary>
+    internal const string DnetPdfLab =
+        "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; img-src 'self' blob:; object-src 'none'; " +
+        "base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+
     /// <summary>Applies <paramref name="policy"/> to the documents the context loads, and collects violations in <c>window.__cspViolations</c>.</summary>
     internal static async Task ApplyAsync(IBrowserContext context, string policy)
     {
