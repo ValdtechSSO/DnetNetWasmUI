@@ -181,6 +181,7 @@ public sealed partial class BlgGrid<TItem>
 
     private object? BuiltInAggregate(GridColumn<TItem> column, List<RowNode<TItem>> rows)
     {
+        if (column.HasTypedData) return TypedAggregate(column, rows);
         var read = column.CellDataFn;
         if (read is null) return null;
         var aggregate = column.Aggregate;
@@ -234,6 +235,71 @@ public sealed partial class BlgGrid<TItem>
             GridAggregate.Min => min,
             GridAggregate.Max => max,
             GridAggregate.None or GridAggregate.Count => null,
+            _ => throw new ArgumentOutOfRangeException(nameof(column), aggregate, "Unknown aggregate."),
+        };
+    }
+
+    // The aggregate of a column with a typed function (ADR-0031): its values, read without an object per row.
+    private static object? TypedAggregate(GridColumn<TItem> column, List<RowNode<TItem>> rows)
+    {
+        var aggregate = column.Aggregate;
+        if (aggregate == GridAggregate.Count)
+        {
+            var filled = 0;
+            for (var i = 0; i < rows.Count; i++)
+                if (column.TypedHasValue(rows[i].RowData)) filled++;
+            return filled;
+        }
+
+        decimal sum = 0, min = 0, max = 0;
+        var count = 0;
+        if (column.IntegerDataFn is { } integers)
+        {
+            for (var i = 0; i < rows.Count; i++)
+            {
+                var row = rows[i].RowData;
+                if (row is null || integers(row) is not { } value) continue;
+                decimal number = value;
+                if (count == 0 || number < min) min = number;
+                if (count == 0 || number > max) max = number;
+                sum += number;
+                count++;
+            }
+        }
+        else if (column.DecimalDataFn is { } decimals)
+        {
+            for (var i = 0; i < rows.Count; i++)
+            {
+                var row = rows[i].RowData;
+                if (row is null || decimals(row) is not { } value || double.IsNaN(value) || Math.Abs(value) >= DecimalLimit) continue;
+                var number = (decimal)value;
+                if (count == 0 || number < min) min = number;
+                if (count == 0 || number > max) max = number;
+                sum += number;
+                count++;
+            }
+        }
+        else if (column.DateDataFn is { } dates && aggregate is GridAggregate.Min or GridAggregate.Max)
+        {
+            DateTime? best = null;
+            for (var i = 0; i < rows.Count; i++)
+            {
+                var row = rows[i].RowData;
+                if (row is null || dates(row) is not { } date) continue;
+                if (best is null || (aggregate == GridAggregate.Min ? date < best : date > best)) best = date;
+            }
+
+            return best;
+        }
+
+        if (count == 0) return null;
+        return aggregate switch
+        {
+            GridAggregate.Sum => sum,
+            GridAggregate.Average => sum / count,
+            GridAggregate.Min => min,
+            GridAggregate.Max => max,
+            GridAggregate.None => null,
             _ => throw new ArgumentOutOfRangeException(nameof(column), aggregate, "Unknown aggregate."),
         };
     }

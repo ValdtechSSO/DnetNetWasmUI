@@ -93,6 +93,7 @@ A column of a `BlgGrid`: its data, header, size, behaviour and templates. Port o
 - `public Func<object, IReadOnlyList<TItem>, string> AggregateFormatFn { get; set; }`: Formats the aggregated value from the value and the aggregated rows; the grid's format by default.
 - `public string AggregateLabel { get; set; }`: A short text shown before the aggregated value, such as `Σ`; none by default.
 - `public string AlingContent { get; set; }`: The cells' `justify-content` (see `AlingContent`).
+- `public Func<TItem, bool?> BooleanDataFn { get; set; }`: The row's value as a boolean: see `GridColumn.IntegerDataFn`. Not in Dnet.Blazor (ADR-0031).
 - `public int CanGrow { get; set; }`: 1 when the column takes free space (`minmax(width, 1fr)`).
 - `public int CanShrink { get; set; }`: The flex shrink of the grouping column.
 - `public Func<CellParams<TItem>, string> CellClassFn { get; set; }`: Extra classes per cell.
@@ -106,7 +107,9 @@ A column of a `BlgGrid`: its data, header, size, behaviour and templates. Port o
 - `public int ColumnOrder { get; set; }`: The column's position.
 - `public Func<CellParams<TItem>, uint> ColumnSpanFn { get; set; }`: How many columns a cell spans.
 - `public string DataField { get; set; }`: The column's key, used by filtering, sorting and grouping.
+- `public Func<TItem, DateTime?> DateDataFn { get; set; }`: The row's value as a date: see `GridColumn.IntegerDataFn`. The column sorts by the date itself, to the tick and in every culture. Not in Dnet.Blazor (ADR-0031).
 - `public string DateFormat { get; set; }`: The format of dates.
+- `public Func<TItem, double?> DecimalDataFn { get; set; }`: The row's value as a `Double`, for a column of decimal numbers: see `GridColumn.IntegerDataFn`. The column sorts by the number itself; a value that is not a number sorts as a row without a value. Not in Dnet.Blazor (ADR-0031).
 - `public bool Editable { get; set; }`: Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).
 - `public bool EnableAdvancedFilter { get; set; }`: Shows the advanced filter button.
 - `public bool EnableSimpleFilter { get; set; }`: Shows a filter field in the filter row.
@@ -117,6 +120,7 @@ A column of a `BlgGrid`: its data, header, size, behaviour and templates. Port o
 - `public string HeaderName { get; set; }`: The header's text.
 - `public int? Height { get; set; }`: The height.
 - `public bool Hide { get; set; }`: Hides the column.
+- `public Func<TItem, long?> IntegerDataFn { get; set; }`: The row's value as an integer, for a column of whole numbers. With it the column sorts, groups and aggregates by this number, read without the `object` that `GridColumn.CellDataFn` makes for each row; `GridColumn.CellDataFn` stays what the cells show and the filters read. A row without a value returns null. Set one typed function per column; it may be called more than once for a row. Not in Dnet.Blazor (ADR-0031).
 - `public bool IsDecimalCellDataType { get; set; }`: Numbers sort as decimals instead of integers.
 - `public int? MaxWidth { get; set; }`: The widest the user can make the column, in place of `GridOptions.ColumnMaxWidth`.
 - `public int? MinWidth { get; set; }`: The narrowest the user can make the column, in place of `GridOptions.ColumnMinWidth`.

@@ -134,6 +134,37 @@ public class GridTotalsAndDetailTests
     }
 
     [Fact]
+    public void A_typed_column_s_aggregates_are_those_of_the_same_values_read_through_CellDataFn()
+    {
+        // ADR-0031: the totals read IntegerDataFn and DateDataFn instead of an object per row.
+        var reads = 0;
+        foreach (var aggregate in new[] { GridAggregate.Sum, GridAggregate.Average, GridAggregate.Min, GridAggregate.Max, GridAggregate.Count })
+        {
+            string[] TotalsOf(bool typed)
+            {
+                var columns = Columns();
+                columns[1].Aggregate = aggregate;
+                columns[3].Aggregate = aggregate;
+                if (typed)
+                {
+                    columns[1].IntegerDataFn = p => { reads++; return p.Age; };
+                    columns[3].DateDataFn = p => { reads++; return p.Joined; };
+                }
+
+                using var r = Render(Grid(columns: columns));
+                return Totals(r);
+            }
+
+            var before = reads;
+            var expected = TotalsOf(typed: false);
+            Assert.Equal(before, reads);
+            Assert.Equal(expected, TotalsOf(typed: true));
+            Assert.True(reads > before);
+            Assert.NotEqual("", expected[1]);
+        }
+    }
+
+    [Fact]
     public void Custom_aggregates_formats_and_templates_receive_the_rows()
     {
         var columns = Columns();

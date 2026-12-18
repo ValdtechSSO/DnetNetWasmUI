@@ -3,6 +3,15 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-18 — Typed values for a grid column
+
+- Not in Dnet.Blazor ([ADR-0031](decisions/ADR-0031-grid-typed-column-values.md)), and off unless set: `GridColumn.IntegerDataFn`, `DecimalDataFn`, `DateDataFn` and `BooleanDataFn` return the row's value with its type. A column with one sorts, groups and aggregates by it, without the object `CellDataFn` makes per row; `CellDataFn` stays what the cells show and the filters read. No reflection: the app hands over the function.
+- Such a column sorts by the value itself, which is not always Dnet.Blazor's order ([compatibility](compatibility.md)). Its groups are those of the same values read through `CellDataFn`. Updates place changed rows by the same keys.
+- Unit: [GridTypedDataTests](../../tests/Dnet.NetWasm.UnitTests/GridTypedDataTests.cs) (10: the same order and groups as `CellDataFn` where the two agree, the value's order where they do not, updates in both merges, no object per row), and a case each in `GridOptionsBeyondBlazorTests` (rows without a value) and `GridTotalsAndDetailTests` (the aggregates).
+- Measured in the AOT build, 1,000,000 × 20, the same build with and without the functions ([performance](performance.md#typed-column-values-2026-12-18)): sorting by an integer or a decimal column and grouping by an integer one take about 30% less and leave a quarter to a third in the heap; the collector runs 3 times instead of 6 in 21 cycles.
+- The performance fixture has a typed variant, `/BlGrid/performance/1000000x20-typed`.
+- Not changed: the filters still read `CellDataFn`.
+
 ## 2026-12-18 — The grid keeps what a sort and a grouping made
 
 - No API change and the same results as before. The sorting service keeps the keys, positions, values and list of its previous sort for the next one; the grouping service counts each group before it makes its list, and finds an integer's group by its value instead of by a text per row ([Services.cs](../../src/Dnet.NetWasm/Components/Grid/Infrastructure/Services.cs)).

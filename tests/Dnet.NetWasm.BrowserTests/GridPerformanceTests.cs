@@ -194,7 +194,10 @@ public sealed class GridPerformanceTests(ITestOutputHelper output)
         Assert.True(Environment.GetEnvironmentVariable("DNET_GRID_RUNTIME") is null or "netwasm");
         var cycles = int.Parse(Environment.GetEnvironmentVariable("DNET_GRID_CYCLES") ?? "20");
         Assert.InRange(cycles, 2, 1000);
-        var path = $"/BlGrid/performance/{rows}x20";
+        // DNET_GRID_TYPED=1 measures the fixture whose number columns have a typed function (ADR-0031).
+        var typed = Environment.GetEnvironmentVariable("DNET_GRID_TYPED") == "1";
+        var scenario = $"{rows}x20{(typed ? "-typed" : "")}";
+        var path = $"/BlGrid/performance/{scenario}";
         var probe = await File.ReadAllTextAsync(Path.Combine(ShowcaseServer.FindRoot(), "tests/Dnet.NetWasm.BrowserTests/grid-performance.js"));
         await using var s = await Showcase.OpenAsync(path, lang: "en", browserName: "chromium",
             readySelector: ".blg-center-cols-container [role=gridcell]");
@@ -269,11 +272,11 @@ public sealed class GridPerformanceTests(ITestOutputHelper output)
             MemoryAtStartBytes = startMemory, MemoryAfterFirstCycleBytes = samples[0].MemoryBytes, MemoryAtEndBytes = samples[^1].MemoryBytes,
             WallClockMs = watch.Elapsed.TotalMilliseconds,
         };
-        var report = new { Runtime = "netwasm", Rows = rows, Columns = 20, Cycles = cycles, Warmups = 1, Chromium = page.Context.Browser!.Version,
+        var report = new { Runtime = "netwasm", Rows = rows, Columns = 20, Typed = typed, Cycles = cycles, Warmups = 1, Chromium = page.Context.Browser!.Version,
             OS = RuntimeInformation.OSDescription, Architecture = RuntimeInformation.ProcessArchitecture.ToString(), Summary = summary, Samples = samples };
         var dir = Directory.CreateDirectory(Path.Combine(ShowcaseServer.FindRoot(), "artifacts/grid-performance/netwasm"));
         dir = RunDirectory(dir);
-        await File.WriteAllTextAsync(Path.Combine(dir.FullName, $"{rows}x20-repeated.json"), JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
+        await File.WriteAllTextAsync(Path.Combine(dir.FullName, $"{scenario}-repeated.json"), JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
         output.WriteLine(JsonSerializer.Serialize(summary));
 
         async Task<double> Measure(string operation, Func<Task> act)

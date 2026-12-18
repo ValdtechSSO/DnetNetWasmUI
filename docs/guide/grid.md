@@ -58,6 +58,10 @@ protected override Node Build()
   server-side data, `OnFilterChanged`, `OnSortingChanged`, `OnPaginationChanged` and `OnGroupingChanged`. See
   [docs/api](../api/README.md) (namespace `Dnet.NetWasm.Components.Grid`).
 - Large data: `GridOptions.UseVirtualization` renders only the rows in view; paging is the alternative.
+- Number, date and boolean columns: besides `CellDataFn`, a column can give the value with its type, `IntegerDataFn = p => p.Age`
+  (`DecimalDataFn`, `DateDataFn`, `BooleanDataFn`). The grid then sorts, groups and totals by that value without making an object
+  per row, which shows from tens of thousands of rows on, and sorts by the value itself in every culture. `CellDataFn` stays what
+  the cells show and the filters read, so it can return a formatted text.
 - Totals: give a column an `Aggregate` (`GridAggregate.Sum`, `Average`, `Min`, `Max`, `Count`) or an `AggregateFn`, and the grid
   shows a totals row under the rows and the same aggregates in group rows. They count the rows that pass the filters.
   `GridOptions.TotalsScope` limits the totals to the current page, and `BlgGrid.Totals` takes totals computed by a server.
