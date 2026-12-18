@@ -32,6 +32,7 @@
     <p id="status" role="status"></p><button id="stop" hidden>Cancelar</button>
     <div class="pair"><button id="undo">Deshacer</button><button id="redo">Rehacer</button></div>
     <div class="pair versions"><button id="versions">Historial</button><button id="compare">Comparar PDF</button></div>
+    <p id="protection" hidden></p>
     <button id="formMode" hidden aria-pressed="false" aria-controls="formPanel fieldLayer">Rellenar formulario</button>
     <fieldset id="formPanel" hidden>
       <legend>Formulario</legend>
@@ -39,6 +40,15 @@
         <button id="fieldPrev" aria-label="Campo anterior">‹</button><button id="fieldNext" aria-label="Campo siguiente">›</button>
       </div></div>
       <div id="fieldDetail"></div>
+      <p id="fieldPolicy" hidden></p>
+      <div id="signatureTools" hidden>
+        <p>Aplica los cambios antes de firmar. Firma el archivo binario fuera del navegador y carga la firma CMS separada en formato DER. El PDF firmado se abrirá en modo de lectura.</p>
+        <button id="prepare">1. Descargar datos para firmar</button>
+        <button id="sign">2. Incorporar firma CMS</button>
+        <input id="cms" type="file" accept=".p7s,.cms,.der" hidden>
+      </div>
+      <label id="rules" hidden><input type="checkbox" id="calculate"> <span id="ruleCount"></span></label>
+      <p id="otherRules" hidden></p>
       <p id="fieldHint" role="status"></p>
       <div class="pair"><button id="discardForm">Descartar</button><button class="primary" id="applyForm">Aplicar cambios</button></div>
     </fieldset>
@@ -118,9 +128,17 @@
 </dialog>
 <dialog id="help" aria-labelledby="help-title">
   <button id="close" aria-label="Cerrar">×</button><h2 id="help-title">Trabajar con Dnet.Pdf</h2>
-  <p>Abre un PDF sin firma ni cifrado de hasta 32 MiB. El motor C# se ejecuta en este navegador. Descargar guarda una copia local.</p>
+  <p>Abre un PDF sin cifrado de hasta 32 MiB. El motor C# se ejecuta en este navegador. Descargar guarda una copia local.</p>
   <h3>Rellenar formulario</h3><p>Elige Rellenar formulario y escribe en los campos resaltados o en el panel lateral. Tab recorre los controles de la página. Los cambios se mantienen al navegar. Aplicar cambios los añade al historial. Descargar también los aplica y conserva el formulario interactivo. Descartar elimina todos los cambios pendientes del formulario.</p>
-  <p>Se admiten campos de texto, casillas, botones de opción y listas de selección simple de AcroForm. Los campos protegidos, las firmas y XFA quedan fuera de esta edición. No se ejecutan cálculos ni scripts del PDF. Revisa los valores antes de enviarlo.</p>
+  <p>Se admiten campos de texto, casillas, botones de opción y listas de selección simple de AcroForm. Los campos de solo lectura y los resultados calculados están bloqueados. En los campos de contraseña puedes sustituir el valor sin ver el anterior. El enmascarado no cifra el PDF. Evita introducir secretos.</p>
+  <h3>Cálculos y formatos</h3>
+  <p>En un AcroForm con reglas, marca <strong>Aplicar reglas en C#</strong> antes de aplicar o descargar. La opción se desmarca después de guardar. Si la dejas desmarcada, los resultados anteriores pueden quedar desactualizados. Se admiten operaciones numéricas, referencias a campos y agregados sencillos. Las dos máscaras reconocidas dan formato a identificadores de parcela de 14 dígitos y teléfonos de 10 dígitos al modificarlos.</p>
+  <p>Si falla un cálculo, revisa los datos o desmarca la opción para conservar los resultados anteriores. El Lab no ejecuta JavaScript arbitrario. El PDF conserva sus reglas y otros visores pueden ejecutarlas.</p>
+  <h3>Formularios XFA</h3>
+  <p>En las plantillas dinámicas compatibles, modifica las entradas y pulsa Aplicar cambios para recalcular y actualizar los datos. El PDF conserva la plantilla y las revisiones anteriores. Los formularios híbridos o incompatibles se abren en modo de lectura cuando se pueden visualizar.</p>
+  <h3>Firmas digitales</h3>
+  <p>Tras guardar los cambios, selecciona un campo de firma vacío. Descarga los datos, fírmalos en formato binario con una herramienta externa y carga la firma CMS separada en DER, de hasta 32 KiB. Mantén seleccionados el mismo campo y la misma versión. La clave privada permanece fuera del Lab. Descarga la copia firmada.</p>
+  <p>Los PDF firmados se abren en modo de lectura. El panel indica la integridad y la cobertura que se han podido comprobar. La identidad, la cadena de confianza y la revocación del certificado requieren verificación independiente.</p>
   <h3>Historial y comparación</h3><p>El historial conserva hasta 12 estados anteriores o posteriores y 32 MiB en memoria. Abrir otro documento lo borra. Comparar PDF revisa la última versión aplicada frente a otro archivo local por posición de página. Verás extractos del texto, cambios de estructura y píxeles distintos en rojo a 36 ppp. Se muestran hasta 12 mapas con un máximo total de 4 MiB.</p>
   <h3>Lectura progresiva</h3><p>Usa Miniaturas para saltar a un número de página. Al abrir un PDF linealizado compatible, la primera página aparece como vista provisional durante la lectura. La edición se habilita tras cargar el documento completo.</p>
   <h3>Exportar a Office</h3><p>Se usa la última copia aplicada. Word recupera texto, tablas e imágenes. Excel crea una hoja de texto por página y PowerPoint una diapositiva. Revisa el orden y las imágenes antes de compartir. La exportación puede recuperar contenido recortado u oculto.</p>

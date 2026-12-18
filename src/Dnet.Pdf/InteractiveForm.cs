@@ -4,12 +4,15 @@ namespace Dnet.Pdf;
 
 public sealed partial class PdfDocument
 {
+    internal bool Restricted => HasSignatures || catalog.ContainsKey("/Perms");
+    internal bool HasXfa => Resolve(catalog.Get("/AcroForm")) is Dict form && form.ContainsKey("/XFA");
+
     // One session per Lab worker revision. An ID refers to a terminal field,
     // never to its (possibly non-unique) label, page or annotation index.
-    internal sealed class InteractiveForm
+    internal sealed partial class InteractiveForm
     {
         internal sealed record Control(int Id,int Page,int Slot,PdfBox Box,string Name,string Label,
-            string Kind,string Value,int Limit,string On,List<(string Code,string Label)> Options);
+            string Kind,bool Locked,string Value,int Limit,string On,List<(string Code,string Label)> Options);
         private readonly PdfDocument doc;
         private readonly List<Dict> fields=[];
         private readonly Dictionary<Dict,int> ids=[];
@@ -20,7 +23,7 @@ public sealed partial class PdfDocument
         internal InteractiveForm(PdfDocument source)
         {
             doc=source;
-            if (doc.HasSignatures || doc.catalog.ContainsKey("/Perms") ||
+            if (doc.Restricted ||
                 Get(doc.catalog,"/AcroForm") is not Dict form || form.ContainsKey("/XFA") ||
                 Get(form,"/Fields") is not List<object> roots) return;
             var tree=new HashSet<Dict>();
@@ -48,6 +51,7 @@ public sealed partial class PdfDocument
                     catch (InvalidDataException) { /* Leave a malformed widget in the original artwork. */ }
                 }
             }
+            ReadRules(form);
         }
 
         private object? Get(Dict node,string key) => doc.Resolve(node.Get(key));
@@ -62,13 +66,13 @@ public sealed partial class PdfDocument
         {
             static int Number(object? value) => value==null ? 0 :
                 int.TryParse(value as string,NumberStyles.Integer,CultureInfo.InvariantCulture,out int n) ? n : throw Invalid();
-            if ((Number(Get(widget,"/F"))&(1|2|32|64))!=0 || controls.Count>=8192) return;
+            if ((Number(Get(widget,"/F"))&(1|2|32))!=0 || controls.Count>=8192) return;
             var owner=widget.ContainsKey("/T") ? widget : Get(widget,"/Parent") as Dict;
             if (owner==null || !tree.Contains(owner) || !owner.ContainsKey("/T")) return;
             var chain=new List<Dict>();
             for (Dict? node=widget;node!=null;node=Get(node,"/Parent") as Dict)
             {
-                if (chain.Count>=32 || !tree.Contains(node) || (Number(Get(node,"/Ff"))&(1|8192|1048576))!=0) return;
+                if (chain.Count>=32 || !tree.Contains(node) || chain.Contains(node)) return;
                 chain.Add(node);
             }
             object? Attribute(string key)
@@ -77,8 +81,13 @@ public sealed partial class PdfDocument
                 return null;
             }
             int flags=Number(Attribute("/Ff"));
+            int protection=chain.Aggregate(0,(mask,d)=>mask|Number(Get(d,"/Ff")));
+            bool locked=(protection&1)!=0 || (Number(Get(widget,"/F"))&64)!=0 || chain.Any(n=>n.ContainsKey("/Lock") || n.ContainsKey("/SV"));
+            if ((protection&1048576)!=0) return;
             string? kind=Attribute("/FT") switch
             {
+                "/Sig" when Attribute("/V") is null or "null" => "signature",
+                "/Tx" when (protection&8192)!=0 => "password",
                 "/Tx" => (flags&4096)==0 ? "text" : "multiline",
                 "/Btn" when (flags&65536)==0 => (flags&32768)==0 ? "checkbox" : "radio",
                 "/Ch" when (flags&2097152)==0 => (flags&393216)==393216 ? "combo" : "choice",
@@ -92,7 +101,7 @@ public sealed partial class PdfDocument
             var name=doc.WidgetName(widget);
             var label=Attribute("/TU") is string tip ? Label(tip) : name;
             var raw=Get(owner,"/V") ?? Attribute("/V") ?? Attribute("/DV");
-            var value=raw is null or "null" ? "" : Label(raw);
+            var value=kind=="password" || raw is null or "null" ? "" : Label(raw);
             int max=Number(Attribute("/MaxLen"));
             var options=new List<(string,string)>();
             string on="";
@@ -136,16 +145,21 @@ public sealed partial class PdfDocument
                 ids.Add(owner,id);
                 fields.Add(owner);
             }
-            controls.Add(new(id,page,slot,box,name,string.IsNullOrWhiteSpace(label) ? name : label,kind,value,
+            controls.Add(new(id,page,slot,box,name,string.IsNullOrWhiteSpace(label) ? name : label,kind,locked,value,
                 max>0 ? Math.Min(max,4096) : 4096,on,options));
         }
 
         // The worker discards the entire working document on any failed save.
         // Generate only changed appearances and leave unrelated artwork alone.
-        internal byte[] Apply(Dictionary<int,string> changes,byte[]? font)
+        internal byte[] Apply(Dictionary<int,string> changes,byte[]? font,bool calculate=false,PdfXfaSession? xfa=null)
         {
             doc.Writable();
-            if (changes.Count==0 || changes.Keys.Any(id=>(uint)id>=fields.Count)) throw Invalid();
+            if (changes.Keys.Any(id=>(uint)id>=fields.Count || controlsById[id].Locked ||
+                controlsById[id].Kind=="signature")) throw Invalid();
+            if (calculate) Evaluate(changes);
+            if (changes.Count==0) throw Invalid();
+            var updates=new Dictionary<string,string>();
+            var paths=xfa?.Current.FieldNames.ToDictionary(x=>x.Value,x=>x.Key);
             var writer=new WidgetWriter(doc,font,false);
             foreach (var group in controls.Where(c=>changes.ContainsKey(c.Id)).GroupBy(c=>c.Id))
             {
@@ -156,8 +170,14 @@ public sealed partial class PdfDocument
                 if (value.Length>4096 || value.Contains('\0') || value.EnumerateRunes().Count()>control.Limit ||
                     button && value!="Off" && !group.Any(c=>c.On==value) ||
                     control.Kind=="choice" && !control.Options.Any(o=>o.Code==value)) throw Invalid();
+                if (paths!=null)
+                {
+                    updates.Add(paths[control.Name],value);
+                    continue;
+                }
                 object encoded=button ? "/"+value : Text(value);
                 field["/V"]=encoded;
+                if (control.Kind=="password") field.Remove("/DV");
                 field.Remove("/RV");
                 field.Remove("/I");
                 foreach (var item in group)
@@ -166,6 +186,7 @@ public sealed partial class PdfDocument
                     var widget=doc.Dictionary(items[item.Slot]);
                     if (widget!=field)
                     {
+                        if (control.Kind=="password") widget.Remove("/DV");
                         widget.Remove("/V");
                         widget.Remove("/RV");
                         widget.Remove("/I");
@@ -173,7 +194,9 @@ public sealed partial class PdfDocument
                     writer.Repair(item.Page,item.Slot,false);
                 }
             }
-            return writer.Finish().Save();
+            if (xfa==null) return writer.Finish().Save();
+            xfa.Apply(updates);
+            return xfa.SaveDynamic();
         }
     }
 }

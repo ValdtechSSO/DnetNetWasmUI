@@ -10,6 +10,9 @@ public static partial class Exports
 {
     private static PdfDocument? document;
     private static PdfDocument.InteractiveForm? form;
+    private static PdfXfaSession? xfa;
+    private static string mode="";
+    private static PdfDocument Editable => mode=="" ? Current : throw new NotSupportedException();
     private static PdfViewer? viewer;
     private static PdfVirtualViewer? viewport;
     private static PdfDocument Current => document ?? throw new InvalidOperationException();
@@ -31,15 +34,56 @@ public static partial class Exports
     public static int Load(byte[] bytes)
     {
         var next = PdfDocument.Open(bytes);
-        if (next.HasSignatures) throw new NotSupportedException("PDF firmado");
+        xfa=null;
+        mode=next.HasSignatures ? "signed" : next.Restricted ? "protected" : "";
+        if (next.HasXfa && mode=="")
+        {
+            mode="unsupported";
+            try
+            {
+                var session=new PdfXfaSession(bytes,null);
+                var view=session.Current.Document;
+                bytes=view.Save();
+                next=view;
+                xfa=session;
+                mode="xfa";
+            }
+            catch (Exception ex) when (ex is NotSupportedException or System.IO.InvalidDataException or ArgumentException)
+            {
+                // Preserve an unsupported template intact, including its original pages.
+            }
+        }
         // Preview the loaded revision directly. A valid page tree can coexist
         // with orphan form widgets that prevent a safe full rewrite.
-        var large=next.PageCount>64;
+        var large=next.PageCount>64 && mode!="signed";
         viewer=large ? null : new PdfViewer(bytes,8*1024*1024);
         viewport=large ? new PdfVirtualViewer(bytes,8*1024*1024) : null;
         document=next;
         form=null;
         return next.PageCount;
+    }
+
+    [JSExport("mode")]
+    public static string Mode() => mode;
+
+    [JSExport("review")]
+    public static string Review()
+    {
+        if (mode!="signed") return "";
+        var metadata=Viewer.Preview.Metadata;
+        var lines=new System.Collections.Generic.List<string>();
+        foreach (var (key,coverage) in metadata)
+        {
+            if (!key.StartsWith("signature.",StringComparison.Ordinal) ||
+                !key.EndsWith(".coverage",StringComparison.Ordinal)) continue;
+            var prefix=key[..^9];
+            metadata.TryGetValue(prefix+".integrity",out var result);
+            string check=result switch { "verified"=>"integridad verificada", "invalid"=>"firma inválida", _=>"sin verificar" };
+            string scope=coverage switch { "whole-file"=>"archivo completo","partial"=>"revisión anterior",_=>"cobertura sin confirmar" };
+            lines.Add(prefix[10..]+" · "+check+" · "+scope);
+            if (lines.Count==32) break;
+        }
+        return string.Join("\n",lines);
     }
 
     private static PdfViewer Viewer => viewer ??= new PdfViewer(Current.Save(),8*1024*1024);
@@ -57,7 +101,7 @@ public static partial class Exports
     }
 
     [JSExport("beginOcr")]
-    public static void BeginOcr(byte[] regular,byte[] fallback) => recognition =
+    public static void BeginOcr(byte[] regular,byte[] fallback) => recognition = mode!="" ? throw new NotSupportedException() :
         Viewer.Preview.BeginMultilingualOcr(fallback.Length==0 ? [regular] : [regular,fallback],2.5,2100);
 
     [JSExport("scan")]
@@ -193,6 +237,9 @@ public static partial class Exports
         {
             json.WriteStartObject();
             json.WriteNumber("count",form.Count);
+            json.WriteNumber("calculations",form.Calculations);
+            json.WriteNumber("formats",form.Formats);
+            json.WriteNumber("otherRules",form.OtherRules);
             json.WriteNumber("width",crop.Width);
             json.WriteNumber("height",crop.Height);
             json.WriteNumber("rotation",page.Rotation);
@@ -204,6 +251,7 @@ public static partial class Exports
                 json.WriteString("name",c.Name);
                 json.WriteString("label",c.Label);
                 json.WriteString("kind",c.Kind);
+                json.WriteBoolean("locked",c.Locked);
                 json.WriteString("value",c.Value);
                 json.WriteNumber("limit",c.Limit);
                 json.WriteString("on",c.On);
@@ -229,16 +277,25 @@ public static partial class Exports
         return System.Text.Encoding.UTF8.GetString(buffer.ToArray());
     }
 
-    [JSExport("fill")]
-    public static byte[] Fill(string edits,byte[] font)
+    [JSExport("signature")]
+    public static byte[] Signature(int id,byte[] cms)
     {
+        _=Editable;
+        form ??= new PdfDocument.InteractiveForm(Current);
+        return form.Signature(id,cms);
+    }
+
+    [JSExport("fill")]
+    public static byte[] Fill(string edits,byte[] font,bool calculate)
+    {
+        if (mode is not ("" or "xfa")) throw new NotSupportedException();
         if (edits.Length>1048576) throw new ArgumentException();
         using var input=System.Text.Json.JsonDocument.Parse(edits,new System.Text.Json.JsonDocumentOptions{MaxDepth=3});
         var changes=new System.Collections.Generic.Dictionary<int,string>();
         foreach (var pair in input.RootElement.EnumerateArray())
             changes.Add(pair[0].GetInt32(),pair[1].GetString() ?? throw new ArgumentException());
         form ??= new PdfDocument.InteractiveForm(Current);
-        var result=form.Apply(changes,font.Length==0 ? null : font);
+        var result=form.Apply(changes,font.Length==0 ? null : font,calculate,xfa);
         if (result.Length>32*1024*1024) throw new InvalidOperationException();
         return result;
     }
@@ -277,7 +334,7 @@ public static partial class Exports
     [JSExport("visual")]
     public static byte[] Visual(int index,string kind,int slot,double x,double y,double width,double height,string text,byte[] rgb)
     {
-        var doc=Current;
+        var doc=Editable;
         var crop=doc.Page(index).CropBox;
         var box=new PdfBox(crop.X+x,crop.Y+crop.Height-y-height,width,height);
         if (kind=="newText") doc.AddText(index,text,box.X,box.Y+height*.2,height);
@@ -301,7 +358,7 @@ public static partial class Exports
     public static byte[] Edit(string action,int index,string text,string before,byte[] extra)
     {
         // The UI owns the last successful snapshot. A failed operation discards this worker.
-        var copy = Current;
+        var copy = Editable;
         var box = copy.Page(index).CropBox;
         double x = box.X+18, top = box.Y+box.Height;
         switch (action)

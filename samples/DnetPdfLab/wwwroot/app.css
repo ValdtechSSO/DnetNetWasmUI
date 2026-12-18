@@ -99,3 +99,11 @@ details[open]>*:not(summary){display:block;width:100%;margin-top:7px}
 #fieldLayer .field:focus-within{z-index:2;outline:2px solid #126b60;outline-offset:1px}
 #fieldLayer .field :focus{background-color:white;outline:none}
 #fieldLayer textarea{overflow:auto}
+
+#protection,#fieldPolicy,#otherRules,#signatureTools p,#rules{font-size:13px;line-height:1.45;overflow-wrap:anywhere}
+#protection{white-space:pre-line;background:#eef3ff;color:#203e68;border-radius:8px;padding:10px}
+#signatureTools:not([hidden]){display:grid;gap:8px}
+#rules:not([hidden]){display:flex;align-items:center;gap:8px}
+#rules input{width:17px;height:17px;flex-shrink:0;accent-color:#14695f}
+#fieldLayer .field [aria-readonly=true]{background:#edf0f2;border-color:#94a1aa;color:#49555f}
+#fieldLayer input.signature:not([aria-readonly=true]){background:#fff6dd;border-color:#b28832;cursor:pointer}

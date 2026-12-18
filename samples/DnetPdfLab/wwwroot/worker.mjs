@@ -71,14 +71,24 @@ self.onmessage = async ({data}) => {
                 self.postMessage({proof},[proof.buffer]);
                 return;
             }
+        } else if (action==="prepare" || action==="sign") {
+            const cms=action==="sign" ? new Uint8Array(await data.change.file.arrayBuffer()) : new Uint8Array();
+            if (action==="sign" && !cms.length) throw Error("Falta la firma CMS.");
+            bytes=pdf.signature(data.change.id,cms).slice();
+            if (action==="prepare") {
+                self.postMessage({payload:bytes},[bytes.buffer]);
+                return;
+            }
+            count=pdf.load(bytes);
+            if (pdf.mode()!=="signed") throw Error("Firma no reconocida.");
         } else if (action === "fill") {
             let font=new Uint8Array();
-            if (data.change.some(([,value])=>/[^\x00-\xff]/.test(value))) {
+            if (data.change.values.some(([,value])=>/[^\x00-\xff]/.test(value))) {
                 const response=await fetch(new URL("./ocr/LiberationSansRegular.ttf",import.meta.url));
                 if (!response.ok) throw Error("No se pudo cargar la fuente del formulario.");
                 font=new Uint8Array(await response.arrayBuffer());
             }
-            bytes=pdf.fill(JSON.stringify(data.change),font).slice();
+            bytes=pdf.fill(JSON.stringify(data.change.values),font,data.change.calculate).slice();
             count=pdf.load(bytes);
         } else if (action === "ocr") {
             ({bytes,words}=await recognizeLocal(pdf,count,new URL("./ocr/",import.meta.url),data.change,
@@ -104,7 +114,7 @@ self.onmessage = async ({data}) => {
         let fields;
         try { fields=JSON.parse(pdf.fields(index)); }
         catch { fields={unavailable:true}; }
-        self.postMessage({count,index,info,png,bytes,zoom,missing,words,fields,hasOcr:pdf.hasOcr()},bytes ? [png.buffer,bytes.buffer] : [png.buffer]);
+        self.postMessage({count,index,info,png,bytes,zoom,missing,words,fields,mode:pdf.mode(),review:pdf.review(),hasOcr:pdf.hasOcr()},bytes ? [png.buffer,bytes.buffer] : [png.buffer]);
     } catch (error) {
         self.postMessage({error:String(error.message ?? error).slice(0,200)});
     }

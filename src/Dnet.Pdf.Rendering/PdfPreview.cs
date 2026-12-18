@@ -23,6 +23,7 @@ public delegate IReadOnlyList<RecognizedLine> PdfRecognizer(ReadOnlySpan<byte> p
 public sealed partial class PdfPreview
 {
     private readonly DoclingDocument model;
+    internal IReadOnlyDictionary<string,string> Metadata => model.Metadata;
     private readonly PageRenderCache cache;
 
     /// <summary>Reads an unencrypted snapshot. The raster cache and scratch space each have the given limit.</summary>

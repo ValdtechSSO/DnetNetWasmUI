@@ -4,11 +4,18 @@ namespace Dnet.Docling;
 
 internal sealed partial class PdfReader
 {
+    // AcroForm shares the bounded scalar parser, never the XFA node resolver.
+    internal static string AcroCalculation(string source,Func<string,string> read) =>
+        FormCalc.AcroCalculation(source,read);
+
     private sealed partial class FormCalc
     {
+        internal static string AcroCalculation(string source,Func<string,string> read) =>
+            new CalculationScript(new FormCalc([],[],[],null,null),source,"",0,read).Run();
+
         // Calculation statements share the SOM resolver, cycle detection and work budget with FormCalc.
         // No general property lookup, host calls, code generation, prototype chain or object mutation.
-        private sealed class CalculationScript(FormCalc owner,string source,string scope,int nesting)
+        private sealed class CalculationScript(FormCalc owner,string source,string scope,int nesting,Func<string,string>? read=null)
         {
             private readonly Dictionary<string,Scalar> locals=new(StringComparer.Ordinal);
             private readonly HashSet<string> constants=new(StringComparer.Ordinal);
@@ -142,10 +149,36 @@ internal sealed partial class PdfReader
                     if (locals.Count>=64 || name is "this" or "Math" or "xfa" || !locals.TryAdd(name,value)) throw Invalid();
                     if (constant) constants.Add(name);
                 }
-                else if (Take("this"))
+                else if (read!=null && Take("AFSimple_Calculate"))
+                {
+                    Need("(");
+                    string operation=Quoted();
+                    Need(",");
+                    bool array=Take("[");
+                    if (!array) { Take("new"); Need("Array"); Need("("); }
+                    double total=operation=="PRD" ? 1 : 0;
+                    int count=0;
+                    do
+                    {
+                        if (++count>256) throw Invalid();
+                        string name=Quoted();
+                        double n=run ? Scalar.String(read(name)).Numeric : 0;
+                        total=operation switch
+                        {
+                            "SUM" or "AVG"=>total+n, "PRD"=>total*n,
+                            "MIN"=>count==1 ? n : Math.Min(total,n),
+                            "MAX"=>count==1 ? n : Math.Max(total,n),
+                            _=>throw Invalid()
+                        };
+                    } while (Take(","));
+                    Need(array ? "]" : ")");
+                    Need(")");
+                    if (run) output=Scalar.Number(operation=="AVG" ? total/count : total).Text;
+                }
+                else if (read!=null ? Take("event") : Take("this"))
                 {
                     Need(".");
-                    Need("rawValue");
+                    Need(read!=null ? "value" : "rawValue");
                     Need("=");
                     var value=Expression(depth+1,run);
                     if (run) output=value.Text;
@@ -221,6 +254,13 @@ internal sealed partial class PdfReader
                 return source[start..at++];
             }
 
+            private bool RequireField()
+            {
+                Need(".");
+                Need("getField");
+                return true;
+            }
+
             private Scalar Atom(int depth,bool run)
             {
                 if (depth>32) throw Invalid();
@@ -256,7 +296,19 @@ internal sealed partial class PdfReader
                         "pow"=>Math.Pow(a.Numeric,b.Numeric), _=>throw Invalid()
                     });
                 }
-                else if (Take("xfa"))
+                else if (read!=null && (Take("this") ? RequireField() : Take("getField")))
+                {
+                    Need("(");
+                    string key=Quoted();
+                    Need(")");
+                    Need(".");
+                    bool text=Take("valueAsString");
+                    if (!text) Need("value");
+                    string raw=run ? read(key) : "";
+                    value=!text && double.TryParse(raw,NumberStyles.Float,CultureInfo.InvariantCulture,out double n)
+                        ? Scalar.Number(n) : Scalar.String(raw);
+                }
+                else if (read==null && Take("xfa"))
                 {
                     Need(".");
                     Need("resolveNodes");
@@ -285,6 +337,7 @@ internal sealed partial class PdfReader
                     }
                     else if (!locals.TryGetValue(name,out value))
                     {
+                        if (read!=null) throw Invalid();
                         if (name=="this")
                         {
                             Need(".");

@@ -32,7 +32,11 @@ function clearEarly() {
 let worker, current, imageUrl, mode = "open", pending, page = 0, count = 0, zoom = 1;
 
 const visual=visualEditor((action,change)=>request(action,page,zoom,action==="proof" ? current : undefined,undefined,change),message);
-const form=formEditor(controls,saveForm,visual.close);
+let policy="";
+const form=formEditor(controls,saveForm,visual.close,(action,change)=>{
+    if (change.file?.size>32768) return message("La firma CMS supera los 32 KiB.",true);
+    request(action,page,zoom,undefined,undefined,change);
+});
 function saveForm(downloadAfter) {
     request("fill",page,zoom,undefined,undefined,form.changes());
     pending.downloadAfter=downloadAfter;
@@ -51,6 +55,7 @@ function controls() {
         const key = button.dataset.edit ?? button.id;
         if (key === "stop" || key === "docs") continue;
         button.disabled = !!pending ||
+            !!policy && (button.hasAttribute("data-edit") || key==="direct" || key==="merge") ||
             form.dirty && !["save","applyForm","discardForm","fieldPrev","fieldNext","thumbnails"].includes(key) ||
             !current && !["open","sample"].includes(key)
             || key === "left" && page === 0
@@ -103,12 +108,19 @@ function receive({data}) {
     clearEarly();
     if (data.error) {
         if (pending.action === "thumbnails") $("overview").close();
-        reset(pending.action==="fill" ? "No se pudieron aplicar los campos. Se conservan tus cambios pendientes. Revisa la longitud, los caracteres y el tamaño del PDF." : "No se pudo completar la operación. Se conserva la copia anterior. "+data.error,true);
+        reset(pending.action==="sign" ? "La firma CMS no corresponde a esta revisión o no es compatible. Se conserva el PDF anterior." :
+            pending.action==="prepare" ? "No se puede preparar este campo de firma." :
+            pending.action==="fill" && $("calculate").checked ? "No se pudieron aplicar todas las reglas. Revisa los valores, dependencias y fórmulas. Se conservan los cambios pendientes." :
+            pending.action==="fill" && policy==="xfa" ? "No se pudo actualizar el conjunto de datos XFA. Comprueba los valores y enlaces. Se conservan los cambios pendientes." :
+            pending.action==="fill" ? "No se pudieron aplicar los campos. Se conservan tus cambios pendientes. Revisa la longitud, los caracteres y el tamaño del PDF." : "No se pudo completar la operación. Se conserva la copia anterior. "+data.error,true);
         return;
     }
     const {action,name,start,jump,downloadAfter} = pending;
     pending = null;
-    if (data.comparison) {
+    if (data.payload) {
+        download(data.payload,"datos-para-firmar.bin","application/octet-stream");
+        message("Firma los datos sin cambiar el PDF ni el campo seleccionado.");
+    } else if (data.comparison) {
         showComparison(data.comparison);
         message("Comparación terminada.");
     } else if (data.office) {
@@ -128,7 +140,7 @@ function receive({data}) {
         visual.close();
         const before = current?.length;
         if (data.bytes) {
-            if (action === "open" || action === "sample" || action==="formSample") {
+            if (action === "open" || action === "sample" || action==="formSample" || action==="sign") {
                 undo.length=redo.length=0;
                 label="Original";
             } else if (action==="undo") selectVersion(undo.length-1);
@@ -154,12 +166,21 @@ function receive({data}) {
         imageUrl = URL.createObjectURL(new Blob([data.png],{type:"image/png"}));
         $("page").src = imageUrl;
         $("page").hidden = false;
+        policy=data.mode;
+        $("protection").hidden=!policy;
+        $("protection").textContent=({
+            signed:"Firmas · Solo lectura. Se conserva el original. Identidad y confianza sin validar.\n"+data.review,
+            protected:"PDF protegido · Solo lectura.",
+            xfa:"Formulario XFA · Al aplicar se recalculan los campos y se conserva la plantilla dinámica.",
+            unsupported:"XFA no compatible con la edición · Solo lectura."
+        })[policy] ?? "";
         form.show(data.fields,action);
         if (!["visual","fill"].includes(action)) $("canvas").scrollTo(0,0);
         if (editing && action==="visual") request("items");
         const size = n => (n/1024).toFixed(1)+" KiB";
         if (downloadAfter) download(current,"documento.pdf");
-        if (action==="fill") message("Cambios aplicados. El formulario sigue siendo interactivo.");
+        if (action==="sign") message("Firma incorporada. Descarga el PDF firmado.");
+        else if (action==="fill") message("Cambios aplicados. El formulario sigue siendo interactivo.");
         else if (data.fields?.unavailable) message("Vista disponible. No se pudieron leer los campos.",true);
         else message(data.words ? "OCR · "+data.words+" palabras reconocidas" : data.missing ? "No se encontró la palabra." : action === "compact" ? size(before)+" → "+size(current.length) : size(current.length)+" · Copia local");
     }

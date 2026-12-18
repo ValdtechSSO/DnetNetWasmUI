@@ -1,3 +1,7 @@
+using System.Formats.Asn1;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+
 namespace Dnet.NetWasm.BrowserTests;
 
 public sealed class DnetPdfLabTests
@@ -83,7 +87,7 @@ public sealed class DnetPdfLabTests
             6 0 obj << /Subtype /Widget /Parent 5 0 R /Rect [20 190 260 270] >> endobj
             7 0 obj << /Subtype /Widget /Parent 5 0 R /Rect [20 190 260 270] >> endobj
             8 0 obj << /Subtype /Widget /FT /Tx /T (locked) /Ff 1 /Rect [20 30 180 53] >> endobj
-            9 0 obj << /Subtype /Widget /FT /Tx /T (private) /Ff 8192 /Rect [20 60 180 83] >> endobj
+            9 0 obj << /Subtype /Widget /FT /Tx /T (private) /V (PreviousSecret) /Ff 8192 /Rect [20 60 180 83] >> endobj
             10 0 obj << /Subtype /Widget /FT /Tx /T (shared) /V (Other) /Rect [20 90 180 113] >> endobj
             11 0 obj << /FT /Btn /Ff 32768 /T (group) /Kids [12 0 R 13 0 R] /V /A >> endobj
             12 0 obj << /Subtype /Widget /Parent 11 0 R /Rect [20 140 40 160] /AP << /N << /A null /Off null >> >> /AS /A >> endobj
@@ -96,7 +100,12 @@ public sealed class DnetPdfLabTests
         await page.ClickAsync("#formMode");
         var text=page.Locator("#fieldLayer textarea");
         var radios=page.Locator("#fieldLayer [type=radio]");
-        await Assertions.Expect(page.Locator("#fieldLayer .field")).ToHaveCountAsync(4);
+        await Assertions.Expect(page.Locator("#fieldLayer .field")).ToHaveCountAsync(6);
+        await Assertions.Expect(page.Locator("#fieldLayer [data-field=locked]")).Not.ToBeEditableAsync();
+        var password=page.Locator("#fieldLayer input[type=password]");
+        await Assertions.Expect(password).ToHaveValueAsync("");
+        await password.FillAsync("Replacement");
+        await Assertions.Expect(page.Locator("#fieldDetail input[type=password]")).ToHaveValueAsync("Replacement");
         await Assertions.Expect(text).ToHaveAttributeAsync("maxlength","24");
         await text.FillAsync("First\nSecond");
         await Assertions.Expect(page.Locator("#fieldLayer input[data-field=shared]")).ToHaveValueAsync("Other");
@@ -111,6 +120,12 @@ public sealed class DnetPdfLabTests
         await Assertions.Expect(page.Locator("#fieldLayer input[data-field=place]")).ToHaveValueAsync("Custom");
         await page.ClickAsync("#prev");
         await Assertions.Expect(radios.Last).ToBeCheckedAsync();
+        await Assertions.Expect(password).ToHaveValueAsync("");
+        var copy=System.Text.Encoding.Latin1.GetString(await Download(page,"#save"));
+        Assert.DoesNotContain(Convert.ToHexString("PreviousSecret"u8),copy);
+        Assert.Contains("/V <FEFF"+Convert.ToHexString(System.Text.Encoding.BigEndianUnicode.GetBytes("Replacement"))+">",copy);
+        Assert.DoesNotContain("Replacement",copy);
+        Assert.Contains("/Ff 8192",copy);
         await Assertions.Expect(text).ToHaveValueAsync("First\nSecond");
         await Assertions.Expect(page.Locator("#fieldLayer input[data-field=shared]")).ToHaveValueAsync("Other");
     }
@@ -163,7 +178,188 @@ public sealed class DnetPdfLabTests
         await Assertions.Expect(page.Locator("#counter")).ToHaveTextAsync("1 / 3");
     }
 
+    private static async Task<byte[]> Download(IPage page,string selector)
+    {
+        var file=await page.RunAndWaitForDownloadAsync(()=>page.ClickAsync(selector));
+        return File.ReadAllBytes((await file.PathAsync())!);
+    }
+
+    private static async Task OpenForm(IPage page,byte[] bytes,string name="fields.pdf")
+    {
+        await page.WaitForSelectorAsync("#canvas[aria-busy=false]");
+        await page.SetInputFilesAsync("#file",new FilePayload { Name=name,MimeType="application/pdf",Buffer=bytes });
+        await Assertions.Expect(page.Locator("#name")).ToHaveTextAsync(name);
+        await page.ClickAsync("#formMode");
+    }
+
+    [PdfLabTheory]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
+    public async Task Calculations_are_explicit_ordered_and_atomic(string engine)
+    {
+        using var playwright=await Playwright.CreateAsync();
+        await using var browser=await playwright[engine].LaunchAsync();
+        var page=await browser.NewPageAsync();
+        await page.GotoAsync(await ShowcaseServer.BaseUrlAsync("/netwasm/dnet-pdf-lab/")+"/");
+        byte[] Invoice(string formula) => Fixture(
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R 5 0 R 6 0 R] /CO [6 0 R 5 0 R] >> >>",
+            "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Annots [4 0 R 5 0 R 6 0 R] >>",
+            "<< /Subtype /Widget /FT /Tx /T (qty) /V (1) /Rect [20 200 200 230] >>",
+            $"<< /Subtype /Widget /FT /Tx /T (total) /Ff 1 /V (0) /Rect [20 160 200 190] /AA << /C << /S /JavaScript /JS ({formula}) >> >> >>",
+            "<< /Subtype /Widget /FT /Tx /T (price) /V (0) /Rect [20 120 200 150] /AA << /C << /S /JavaScript /JS (event.value = Number(this.getField('qty').value) * 4;) >> >> >>");
+        await OpenForm(page,Invoice("AFSimple_Calculate('SUM',new Array('qty','price'));"));
+        var total=page.Locator("#fieldLayer [data-field=total]");
+        await Assertions.Expect(total).Not.ToBeEditableAsync();
+        await Assertions.Expect(total).ToHaveValueAsync("0");
+        await page.FillAsync("#fieldLayer [data-field=qty]","3");
+        await page.CheckAsync("#calculate");
+        await page.ClickAsync("#applyForm");
+        await page.WaitForSelectorAsync("#canvas[aria-busy=false]");
+        Assert.False(await page.IsVisibleAsync("#status.error"),await page.InnerTextAsync("#status"));
+        await Assertions.Expect(total).ToHaveValueAsync("15");
+        await OpenForm(page,await Download(page,"#save"),"reopened.pdf");
+        await Assertions.Expect(total).ToHaveValueAsync("15");
+        await Assertions.Expect(page.Locator("#calculate")).Not.ToBeCheckedAsync();
+        await OpenForm(page,Invoice("event.value = app.alert('blocked');"),"blocked.pdf");
+        await page.FillAsync("#fieldLayer [data-field=qty]","7");
+        await page.CheckAsync("#calculate");
+        await page.ClickAsync("#applyForm");
+        await page.WaitForSelectorAsync("#status.error");
+        await Assertions.Expect(page.Locator("#fieldLayer [data-field=qty]")).ToHaveValueAsync("7");
+        await Assertions.Expect(page.Locator("#fieldLayer [data-field=price]")).ToHaveValueAsync("0");
+        await Assertions.Expect(page.Locator("#undo")).ToBeDisabledAsync();
+    }
+
+    [PdfLabTheory]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
+    public async Task Dynamic_xfa_retains_bindings_and_calculated_fields(string engine)
+    {
+        using var playwright=await Playwright.CreateAsync();
+        await using var browser=await playwright[engine].LaunchAsync();
+        var page=await browser.NewPageAsync();
+        await page.GotoAsync(await ShowcaseServer.BaseUrlAsync("/netwasm/dnet-pdf-lab/")+"/");
+        const string packet="<xdp><template><subform name='order' layout='tb'><field name='qty'/>"+
+            "<field name='sum'><calculate><script>qty * 5</script></calculate></field></subform></template>"+
+            "<datasets><data><order><qty>2</qty><sum>10</sum></order></data></datasets></xdp>";
+        var pdf=Fixture(
+            "<< /Type /Catalog /Pages 2 0 R /NeedsRendering true /AcroForm << /Fields [] /XFA 4 0 R >> >>",
+            "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] >>",
+            $"<< /Length {packet.Length} >>\nstream\n{packet}\nendstream");
+        await OpenForm(page,pdf);
+        await Assertions.Expect(page.Locator("#direct")).ToBeDisabledAsync();
+        var inputs=page.Locator("#fieldLayer input");
+        await Assertions.Expect(inputs.Last).Not.ToBeEditableAsync();
+        await inputs.First.FillAsync("7");
+        await page.ClickAsync("#applyForm");
+        await page.WaitForSelectorAsync("#canvas[aria-busy=false]");
+        Assert.False(await page.IsVisibleAsync("#status.error"),await page.InnerTextAsync("#status"));
+        await Assertions.Expect(inputs.Last).ToHaveValueAsync("35");
+        var saved=await Download(page,"#save");
+        Assert.True(saved.AsSpan().StartsWith(pdf));
+        await OpenForm(page,saved,"roundtrip.pdf");
+        await Assertions.Expect(inputs.First).ToHaveValueAsync("7");
+        await Assertions.Expect(inputs.Last).ToHaveValueAsync("35");
+        var hybrid=Fixture(
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R] /XFA 4 0 R >> >>",
+            "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Annots [5 0 R] >>",
+            $"<< /Length {packet.Length} >>\nstream\n{packet}\nendstream",
+            "<< /Subtype /Widget /FT /Tx /T (qty) /Rect [20 200 200 230] >>");
+        await page.SetInputFilesAsync("#file",new FilePayload { Name="hybrid.pdf",MimeType="application/pdf",Buffer=hybrid });
+        await Assertions.Expect(page.Locator("#name")).ToHaveTextAsync("hybrid.pdf");
+        await Assertions.Expect(page.Locator("#protection")).ToContainTextAsync("Solo lectura");
+        await Assertions.Expect(page.Locator("#formMode")).ToBeHiddenAsync();
+        Assert.Equal(hybrid,await Download(page,"#save"));
+    }
+
+    [PdfLabTheory]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
+    public async Task Detached_signature_is_bound_to_the_revision_and_freezes_the_result(string engine)
+    {
+        using var playwright=await Playwright.CreateAsync();
+        await using var browser=await playwright[engine].LaunchAsync();
+        var page=await browser.NewPageAsync();
+        await page.GotoAsync(await ShowcaseServer.BaseUrlAsync("/netwasm/dnet-pdf-lab/")+"/");
+        await OpenForm(page,Fixture(
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] >> >>",
+            "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Annots [4 0 R] >>",
+            "<< /Subtype /Widget /FT /Sig /T (Approval) /Rect [20 200 200 230] >>"));
+        var payload=await Download(page,"#prepare");
+        var cms=SignForTest(payload);
+        Task Attach(byte[] bytes) => page.SetInputFilesAsync("#cms",new FilePayload {
+            Name="signature.p7s",MimeType="application/pkcs7-signature",Buffer=bytes });
+        await Attach(SignForTest([..payload,1]));
+        await page.WaitForSelectorAsync("#status.error");
+        await Attach(cms);
+        await page.WaitForSelectorAsync("#canvas[aria-busy=false]");
+        Assert.False(await page.IsVisibleAsync("#status.error"),await page.InnerTextAsync("#status"));
+        await Assertions.Expect(page.Locator("#protection")).ToContainTextAsync("integridad verificada · archivo completo");
+        await Assertions.Expect(page.Locator("#direct")).ToBeDisabledAsync();
+        await Assertions.Expect(page.Locator("[data-edit=rotate]")).ToBeDisabledAsync();
+        var saved=await Download(page,"#save");
+        await page.SetInputFilesAsync("#file",new FilePayload { Name="signed.pdf",MimeType="application/pdf",Buffer=saved });
+        await Assertions.Expect(page.Locator("#name")).ToHaveTextAsync("signed.pdf");
+        Assert.Equal(saved,await Download(page,"#save"));
+        // A syntactically valid edit outside the CMS slot must invalidate the digest.
+        saved[7]=(byte)(saved[7]=='7' ? '6' : '7');
+        await page.SetInputFilesAsync("#file",new FilePayload { Name="altered.pdf",MimeType="application/pdf",Buffer=saved });
+        await Assertions.Expect(page.Locator("#name")).ToHaveTextAsync("altered.pdf");
+        await Assertions.Expect(page.Locator("#protection")).ToContainTextAsync("firma inválida");
+        await Assertions.Expect(page.Locator("#direct")).ToBeDisabledAsync();
+    }
+
+    // Minimal detached CMS with an ephemeral, untrusted test certificate.
+    private static byte[] SignForTest(byte[] payload)
+    {
+        using var rsa=RSA.Create(2048);
+        var req=new CertificateRequest("CN=Lab",rsa,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1);
+        using var cert=req.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1),DateTimeOffset.UtcNow.AddDays(1));
+        var der=new AsnWriter(AsnEncodingRules.DER);
+        var context=new Asn1Tag(TagClass.ContextSpecific,0,true);
+        const string sha256="2.16.840.1.101.3.4.2.1";
+        void Algorithm(string oid)
+        {
+            using (der.PushSequence()) { der.WriteObjectIdentifier(oid); der.WriteNull(); }
+        }
+        using (der.PushSequence())
+        {
+            der.WriteObjectIdentifier("1.2.840.113549.1.7.2");
+            using var wrapper=der.PushSequence(context);
+            using var signed=der.PushSequence();
+            der.WriteInteger(1);
+            using (der.PushSetOf()) Algorithm(sha256);
+            using (der.PushSequence()) der.WriteObjectIdentifier("1.2.840.113549.1.7.1");
+            using (der.PushSetOf(context)) der.WriteEncodedValue(cert.RawData);
+            using var signers=der.PushSetOf();
+            using var signer=der.PushSequence();
+            der.WriteInteger(1);
+            using (der.PushSequence())
+            {
+                der.WriteEncodedValue(cert.IssuerName.RawData);
+                der.WriteIntegerUnsigned(cert.SerialNumberBytes.Span);
+            }
+            Algorithm(sha256);
+            Algorithm("1.2.840.113549.1.1.1");
+            der.WriteOctetString(rsa.SignData(payload,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1));
+        }
+        return der.Encode();
+    }
+
     private static byte[] OrphanWidgetForm()
+    {
+        return Fixture([
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [7 0 R] >> >>",
+            "<< /Type /Pages /Count 3 /Kids [3 0 R 4 0 R 5 0 R] >>",
+            ..Enumerable.Repeat("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 300] >>",4),
+            "<< /Type /Annot /Subtype /Widget /FT /Tx /T (orphan) /P 6 0 R /Rect [5 5 45 20] >>"]);
+    }
+
+    private static byte[] Fixture(params string[] objects)
     {
         var pdf=new System.Text.StringBuilder("%PDF-1.7\n");
         var offsets=new List<int>();
@@ -172,14 +368,11 @@ public sealed class DnetPdfLabTests
             offsets.Add(pdf.Length);
             pdf.Append($"{offsets.Count} 0 obj\n{value}\nendobj\n");
         }
-        Add("<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [7 0 R] >> >>");
-        Add("<< /Type /Pages /Count 3 /Kids [3 0 R 4 0 R 5 0 R] >>");
-        for (int i=0;i<4;i++) Add("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 300] >>");
-        Add("<< /Type /Annot /Subtype /Widget /FT /Tx /T (orphan) /P 6 0 R /Rect [5 5 45 20] >>");
+        foreach (var item in objects) Add(item);
         int xref=pdf.Length;
-        pdf.Append("xref\n0 8\n0000000000 65535 f \n");
+        pdf.Append($"xref\n0 {objects.Length+1}\n0000000000 65535 f \n");
         foreach (int offset in offsets) pdf.Append($"{offset:D10} 00000 n \n");
-        pdf.Append($"trailer\n<< /Size 8 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n");
+        pdf.Append($"trailer\n<< /Size {objects.Length+1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n");
         return System.Text.Encoding.ASCII.GetBytes(pdf.ToString());
     }
 

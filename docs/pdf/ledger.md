@@ -2,6 +2,19 @@
 
 Starting point `db5f2e1`. Existing Docling extraction, rendering, form revisions and archive evidence checks and Dnet.Image.Pdf generation are inherited. Count only new public operations here. A phase stays partial until its outstanding scope is independently checked. Reopen a passing case only with a failing fixture, a newly agreed requirement or a named metric and baseline. Record the change and outcome in this file. Keep unsupported inputs explicit.
 
+## Twenty-sixth pass on 18 December 2026
+
+Base `df35f54`. This pass extends the existing Lab editor and managed rule interpreter. It keeps FORM-01 through FORM-05, the reference repair, appearance writer and performance thresholds as baselines. No new public library API.
+
+| ID | Change | Evidence |
+| --- | --- | --- |
+| FORM-06 | [Protect field edits](../../src/Dnet.Pdf/InteractiveForm.cs) in the C# session and the page and panel controls. Respect inherited locks and allow masked password replacement. | Browser tests check a locked field, an empty password input before and after the edit, the replacement in the saved value, retention of the password flag and removal of the prior test value. Masking provides no encryption. |
+| FORM-07 | [Prepare and check a detached CMS](../../src/Dnet.Pdf/InteractiveRules.cs) for a visible empty signature field using the existing signature writer. Open signed documents read-only and report available integrity and coverage results. | Both browsers rejected a signature for different content, accepted a matching test certificate, preserved the exact signed bytes and detected an altered signed file. OpenSSL independently signed the payload and verified the CMS extracted from the Lab download. qpdf accepted the synthetic signed copy. Certificate trust, revocation and countersigning remain outside this workflow. |
+| FORM-08 | [Bind dynamic XFA](../../samples/DnetPdfLab/Exports.cs) to the current session by indexed field paths. Keep the rendered view separate from the downloadable packet revision. | Changing a quantity from 2 to 7 produced 35, retained the input byte prefix and reopened with both values. A hybrid fixture stayed read-only and downloaded byte-for-byte unchanged. |
+| FORM-09 | [Reuse the bounded C# scalar interpreter](../../src/Dnet.Docling/PdfCalculationScript.cs) for opt-in AcroForm calculations. Stage results in calculation order and recognize two reviewed formatters by source digest. | Ordered price and sum calculations returned 15 and survived reopening. An unsupported host call aborted the batch with drafts intact. The private form contained five distinct fields with recognized formats and no active calculation targets. Both browsers formatted a 14-digit parcel identifier and a 10-digit phone number, saved and reopened the copies. qpdf, pypdf and PDFium checked structure, field preservation and changes on three pages. |
+
+All 18 [Release AOT Lab cases](../../tests/Dnet.NetWasm.BrowserTests/DnetPdfLabTests.cs) and 586 PDF and Docling unit tests passed. Reproduce with `samples/DnetPdfLab/test.sh` and `dotnet test tests/Dnet.NetWasm.UnitTests -c Release --filter 'FullyQualifiedName~PdfDocumentTests|FullyQualifiedName~DoclingTests'`. Forbidden API and third-party checks passed. The [Lab guide](../../samples/DnetPdfLab/README.md#calculations-and-xfa) lists execution limits. Private documents, test keys and downloads are excluded from Git.
+
 ## Twenty-fifth pass on 18 December 2026
 
 Base `b88c71b`. This pass adds interactive editing to DnetPdfLab. FORM-01 and FORM-02 remain the baseline for recovering stale references. The new editor consumes that working graph and does not repeat the repair or change the prior performance thresholds.

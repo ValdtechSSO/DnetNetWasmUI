@@ -2,10 +2,11 @@ const $ = id => document.getElementById(id);
 
 // Draft values span pages. Keys are local to one worker revision and never
 // derived from user-controlled PDF names or labels.
-export function formEditor(refresh, apply, closeVisual) {
+export function formEditor(refresh, apply, closeVisual, signature) {
     const layer=$("fieldLayer"), panel=$("formPanel"), toggle=$("formMode");
     const drafts=new Map();
     let model, active=false, selected=-1, detail, entries=[], busy=false;
+    const pending = () => drafts.size!==0 || !!(model?.calculations && $("calculate").checked);
     const valueOf = c => drafts.get(c.id) ?? c.value;
     const isButton = c => c.kind==="checkbox" || c.kind==="radio";
 
@@ -15,6 +16,7 @@ export function formEditor(refresh, apply, closeVisual) {
         else input.value=value;
     }
     function edit(input,c) {
+        if (c.locked || c.kind==="signature") return;
         const value=isButton(c) ? (input.checked ? c.on : "Off") : input.value;
         if (value===c.value) drafts.delete(c.id);
         else drafts.set(c.id,value);
@@ -28,7 +30,13 @@ export function formEditor(refresh, apply, closeVisual) {
     }
     function control(c,i,parent,large) {
         const input=document.createElement(c.kind==="multiline" ? "textarea" : c.kind==="choice" ? "select" : "input");
-        if (isButton(c)) {
+        if (c.kind==="signature") {
+            input.readOnly=true;
+            input.placeholder="Firma digital";
+        } else if (c.kind==="password") {
+            input.type="password";
+            input.placeholder="Sin cambios";
+        } else if (isButton(c)) {
             input.type=c.kind;
             if (c.kind==="radio") input.name=(large ? "side-" : "sheet-")+c.id;
         } else if (c.kind==="choice" || c.kind==="combo") {
@@ -48,9 +56,15 @@ export function formEditor(refresh, apply, closeVisual) {
         }
         if (!isButton(c) && c.kind!=="choice") input.maxLength=c.limit;
         const label=c.kind==="radio" ? c.label+" · "+c.on : c.label;
-        input.autocomplete="off";
+        input.autocomplete=c.kind==="password" ? "new-password" : "off";
+        if (c.locked) {
+            input.setAttribute("aria-readonly","true");
+            if (isButton(c) || c.kind==="choice") input.disabled=true;
+            else input.readOnly=true;
+        }
         input.setAttribute("aria-label",large ? "Editar "+label : label);
-        input.title=label;
+        input.title=label+(c.locked ? " · Solo lectura" : "");
+        if (c.kind==="signature") input.classList.add("signature");
         input.dataset.field=c.name;
         input.oninput=()=>edit(input,c);
         sync(input,c);
@@ -70,6 +84,11 @@ export function formEditor(refresh, apply, closeVisual) {
             label.textContent=c.label+(c.kind==="radio" ? " · "+c.on : "");
             $("fieldDetail").replaceChildren(label);
             detail=control(c,i,label,true);
+            const policy=c.locked ? "Solo lectura" : c.kind==="password" ?
+                "Solo sustitución. El valor anterior no se muestra. El PDF guarda el nuevo valor sin cifrar." : "";
+            $("fieldPolicy").hidden=!policy;
+            $("fieldPolicy").textContent=policy;
+            $("signatureTools").hidden=c.kind!=="signature" || c.locked;
             update(busy);
         }
         if (focus) {
@@ -99,6 +118,11 @@ export function formEditor(refresh, apply, closeVisual) {
         layer.replaceChildren();
         $("fieldDetail").replaceChildren();
         selected=-1; detail=null; entries=[];
+        $("signatureTools").hidden=$("fieldPolicy").hidden=true;
+        $("rules").hidden=!(model?.calculations || model?.formats);
+        $("ruleCount").textContent="Aplicar reglas en C# · "+(model?.calculations ?? 0)+" cálculos y "+(model?.formats ?? 0)+" formatos";
+        $("otherRules").hidden=!model?.otherRules;
+        $("otherRules").textContent="Hay reglas adicionales de formato o validación que no se ejecutarán.";
         toggle.hidden=!model?.count;
         $("formSample").hidden=!!model?.count;
         toggle.textContent=active ? "Cerrar formulario" : "Rellenar formulario · "+(model?.count ?? 0);
@@ -106,38 +130,54 @@ export function formEditor(refresh, apply, closeVisual) {
         layer.hidden=panel.hidden=!active;
         if (active) {
             entries=model.controls.map(mount);
-            $("fieldPosition").textContent="Sin campos editables en esta página";
+            $("fieldPosition").textContent="Sin campos en esta página";
             select(0);
         }
     }
     function update(locked) {
         busy=locked;
         layer.inert=panel.inert=busy;
-        toggle.disabled=busy || drafts.size>0;
+        toggle.disabled=busy || pending();
         $("fieldPrev").disabled=busy || selected<=0;
         $("fieldNext").disabled=busy || selected+1>=entries.length;
-        $("applyForm").disabled=$("discardForm").disabled=busy || drafts.size===0;
+        $("discardForm").disabled=$("applyForm").disabled=busy || !pending();
+        $("prepare").disabled=$("sign").disabled=busy || pending();
         $("fieldHint").textContent=drafts.size
             ? drafts.size+(drafts.size===1 ? " campo modificado." : " campos modificados.")+" Descargar aplica los cambios."
+            : pending() ? "Aplicar cambios o Descargar recalculará los valores."
+            : entries[selected]?.c.locked || entries[selected]?.c.kind==="signature" ? ""
             : "Escribe sobre la página o edita aquí el campo seleccionado.";
     }
     toggle.onclick=()=>{
         closeVisual();
         active=!active;
+        if (!active) $("calculate").checked=false;
         render();
         refresh();
     };
+    $("calculate").onchange=refresh;
+    $("prepare").onclick=()=>signature("prepare",{id:entries[selected].c.id});
+    $("sign").onclick=()=>$("cms").click();
+    $("cms").onchange=()=>{
+        const file=$("cms").files[0];
+        $("cms").value="";
+        if (file && !busy && !pending() && entries[selected]?.c.kind==="signature")
+            signature("sign",{id:entries[selected].c.id,file});
+    };
     $("fieldPrev").onclick=()=>select(selected-1,true);
     $("fieldNext").onclick=()=>select(selected+1,true);
-    $("discardForm").onclick=()=>{drafts.clear();render();refresh();};
+    $("discardForm").onclick=()=>{drafts.clear();$("calculate").checked=false;render();refresh();};
     $("applyForm").onclick=()=>apply(false);
     return {
         update,
-        get dirty() {return drafts.size!==0;},
-        changes:()=>Array.from(drafts),
+        get dirty() {return pending();},
+        changes:()=>({values:Array.from(drafts),calculate:$("calculate").checked}),
         close() { active=false;render(); },
         show(data,action) {
-            if (!["view","find"].includes(action)) drafts.clear();
+            if (!["view","find"].includes(action)) {
+                drafts.clear();
+                $("calculate").checked=false;
+            }
             if (action==="open" || action==="sample") active=false;
             if (action==="formSample") active=true;
             model=data;

@@ -29,21 +29,27 @@ public sealed partial class PdfDocument
             output.Raw(" >>"u8);
         }
 
-        public void Complete(byte[] bytes,PdfCmsSigner signer)
+        public (int Start,int End) Prepare(byte[] bytes)
         {
             if (start == 0) throw Invalid();
             Patch(0,start);
             Patch(11,end);
             Patch(22,bytes.Length-end);
-            byte[] cms = signer(bytes.AsSpan(0,start),bytes.AsSpan(end));
-            if (cms.Length < 2 || cms[0] != 0x30 || cms.Length > capacity)
-                throw new InvalidDataException("Expected a DER CMS sequence within the reserved capacity.");
-            Encoding.ASCII.GetBytes(Convert.ToHexString(cms),bytes.AsSpan(start+1,cms.Length*2));
+            return (start,end);
 
             void Patch(int offset,int n)
             {
                 if (!n.TryFormat(bytes.AsSpan(ranges+offset,10),out _,"D10",CultureInfo.InvariantCulture)) throw Invalid();
             }
+        }
+
+        public void Complete(byte[] bytes,PdfCmsSigner signer)
+        {
+            Prepare(bytes);
+            byte[] cms = signer(bytes.AsSpan(0,start),bytes.AsSpan(end));
+            if (cms.Length < 2 || cms[0] != 0x30 || cms.Length > capacity)
+                throw new InvalidDataException("Expected a DER CMS sequence within the reserved capacity.");
+            Encoding.ASCII.GetBytes(Convert.ToHexString(cms),bytes.AsSpan(start+1,cms.Length*2));
         }
     }
 
