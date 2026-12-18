@@ -2,6 +2,16 @@
 
 Starting point `db5f2e1`. Existing Docling extraction, rendering, form revisions and archive evidence checks and Dnet.Image.Pdf generation are inherited. Count only new public operations here. A phase stays partial until its outstanding scope is independently checked. Reopen a passing case only with a failing fixture, a newly agreed requirement or a named metric and baseline. Record the change and outcome in this file. Keep unsupported inputs explicit.
 
+## Forty-first pass on 18 December 2026
+
+Base `8ce7823`. **OPEN-08**. The first page of a 14-page Chromium/Skia PDF contained two `/ActualText` spans with U+200B. The editor could parse the document, but Chromium and WebKit both failed to open the Lab preview. The shared text reader took the bounds of an empty word list when a logical replacement survived whitespace trimming. This was a valid text case outside the damaged-resource recovery path.
+
+- [PdfText](../../src/Dnet.Docling/PdfText.cs) keeps the replacement in reading order with a zero-area anchor at the text origin. It creates no visible word. Normal word bounds and strict editing rules are unchanged.
+- [Two regression cases](../../tests/Dnet.NetWasm.UnitTests/DoclingTests.cs) failed before the fix. Both a zero-width space and a printable accessibility label now survive extraction. Neither paints additional pixels before or after a full save. Neighboring visible text retains its word geometry.
+- Both browsers opened the original normally, displayed all 14 pages, rotated page one, downloaded and reopened the edited copies. qpdf and pypdf verified structure, page streams, text and rotations. PDFium and Poppler matched the original pixels at 108 dpi on all 14 pages after an unedited save and the 13 untouched pages of each browser download. The source hash stayed unchanged. No private files in Git.
+
+Release checks passed for 698 PDF and Docling unit tests, 54 AOT Lab browser tests and the forbidden API check. The [reader corpus](reader.md) retained the same measured scores on all 351 pages of 95 inputs with unchanged tolerances.
+
 ## Fortieth pass on 18 December 2026
 
 Base `398047e`. Reader robustness. OPEN-01 through OPEN-07 remain regression controls. The existing classic salvage engine, normal editor and previous font fixes are inherited. See [reader compatibility](reader.md) for reproduction steps, limits and the per-file baseline.

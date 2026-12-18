@@ -206,7 +206,16 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
         foreach (var (offset, count, box, style, outlines, paint, mode, stroke, placement, cells) in positions)
             words.Add(new(raw.Substring(offset, count), box)
                 { Style = style, Glyphs = outlines, Paint = paint, RenderingMode = mode, Stroke = stroke, TextTransform = placement, VerticalCells = cells });
-        var bounds = new DocumentBox(positions.Min(w => w.Box.Left), positions.Min(w => w.Box.Top),
+        // /ActualText can replace only whitespace. Keep the logical run in
+        // reading order without inventing a word or painting the replacement.
+        DocumentBox bounds;
+        if (positions.Count == 0)
+        {
+            double y = pageHeight - start.F;
+            if (!double.IsFinite(start.E) || !double.IsFinite(y)) throw new InvalidDataException("PDF transform overflow.");
+            bounds = new(start.E, y, start.E, y);
+        }
+        else bounds = new(positions.Min(w => w.Box.Left), positions.Min(w => w.Box.Top),
             positions.Max(w => w.Box.Right), positions.Max(w => w.Box.Bottom));
         positions.Clear();
         runs.Add(new(text, start.F, height, positioned, bounds, words) { Tag = activeTag, Artifact = artifact, Level = heading, Role = role,

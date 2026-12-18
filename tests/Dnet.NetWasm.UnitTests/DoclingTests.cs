@@ -2309,6 +2309,26 @@ public sealed class DoclingTests
         Assert.Equal(8,table.Words.Count);
     }
 
+    [Theory]
+    [InlineData("<FEFF200B>", "\u200B")]
+    [InlineData("(Accessible label)", "Accessible label")]
+    public void ActualText_on_whitespace_preserves_logical_text_without_painting_it(string actual, string expected)
+    {
+        const string visible = "BT /F1 12 Tf 20 640 Td (Visible) Tj ET";
+        string span = $"BT /Span << /ActualText {actual} >> BDC /F1 12 Tf 1 0 0 1 40 700 Tm ( ) Tj EMC ET\n";
+        var bytes = Pdf("", span + visible, "");
+        var doc = DocumentConverter.Convert(bytes, "accessible.pdf");
+        var logical = Assert.Single(doc.Blocks, b => b.Text == expected);
+        Assert.Empty(logical.Words);
+        Assert.Equal(new DocumentBox(40, 92, 40, 92), logical.Box);
+        Assert.Equal("Visible", Assert.Single(doc.Blocks.SelectMany(b => b.Words)).Text);
+        var control = new Dnet.Pdf.Rendering.PdfPreview(Pdf("", visible, "")).Render(0);
+        var preview = new Dnet.Pdf.Rendering.PdfPreview(bytes);
+        Assert.Equal(control.ToPng(), preview.Render(0).ToPng());
+        var saved = Dnet.Pdf.PdfDocument.Open(bytes).Save();
+        Assert.Equal(control.ToPng(), new Dnet.Pdf.Rendering.PdfPreview(saved).Render(0).ToPng());
+    }
+
     [Fact]
     public void Marked_text_and_forms_preserve_semantics_without_exporting_password_fields()
     {
