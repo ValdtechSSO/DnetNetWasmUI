@@ -81,7 +81,13 @@ internal static class PdfCms
     }
 
     internal sealed record Verified(ReadOnlyMemory<byte> Certificate,byte[] Signature,AsnReader? Unsigned,DateTimeOffset? Time,
-        bool CertificateBound,bool SigningTime,string DigestName,string? ImprintDigest,string? TimestampPolicy,bool Pss);
+        bool CertificateBound,bool SigningTime,string DigestName,string? ImprintDigest,string? TimestampPolicy,bool Pss,
+        string? CertificateDigest,List<string>? RequiredChain);
+
+    private sealed record ChainBinding(byte[] Identifier,ReadOnlyMemory<byte> Issuer,ReadOnlyMemory<byte> Serial)
+    {
+        internal string? CertificateId { get; set; }
+    }
 
     internal static Verified Verify(ReadOnlyMemory<byte> contents,Func<HashAlgorithmName,byte[]> hash,
         List<ReadOnlyMemory<byte>>? intermediates,bool timestamp)
@@ -135,9 +141,11 @@ internal static class PdfCms
         Check(Algorithm(signer) == algorithm);
         (HashAlgorithmName Algorithm,byte[] Bytes)? certificateHash = null;
         bool signingTime = false;
+        List<ChainBinding>? bindings=null;
+        byte[]? legacyIdentifier=null;
         if (signer.PeekTag().HasSameClassAndValue(Context))
-            digest = SignedAttributes(signer,digest,timestamp,issuer,serial,out certificateHash,out signingTime);
-        if (timestamp && certificateHash == null) throw new NotSupportedException();
+            digest = SignedAttributes(signer,digest,timestamp,issuer,serial,out certificateHash,out signingTime,out bindings,out legacyIdentifier);
+        if (timestamp && certificateHash == null && legacyIdentifier == null) throw new NotSupportedException();
         var scheme = SignatureAlgorithm(signer,digestName);
         var signature = signer.ReadOctetString();
         var unsigned = signer.HasData ? signer.ReadSetOf(new Asn1Tag(TagClass.ContextSpecific,1,true)) : null;
@@ -157,6 +165,16 @@ internal static class PdfCms
             var distinguishedName = body.ReadEncodedValue();
             if (!number.Span.SequenceEqual(serial.Span) || !distinguishedName.Span.SequenceEqual(issuer.Span))
             {
+                if (bindings!=null)
+                {
+                    foreach (var binding in bindings)
+                    {
+                        if (!number.Span.SequenceEqual(binding.Serial.Span) ||
+                            !distinguishedName.Span.SequenceEqual(binding.Issuer.Span)) continue;
+                        Check(binding.CertificateId==null && SHA1.HashData(der.Span).AsSpan().SequenceEqual(binding.Identifier));
+                        binding.CertificateId=Convert.ToHexString(SHA256.HashData(der.Span));
+                    }
+                }
                 intermediates?.Add(der);
                 continue;
             }
@@ -173,11 +191,18 @@ internal static class PdfCms
             cert.ReadBitString(out _);
             cert.ThrowIfNotEmpty();
             VerifyRsa(key,signature,digest,scheme);
-            if (certificateHash != null) Check(Hash(certificateHash.Value.Algorithm,der.ToArray()).AsSpan().SequenceEqual(certificateHash.Value.Bytes));
+            // RFC 5816 allows both attributes. Check each independently against the
+            // same signer. SHA-1 is confined to the legacy certificate identifier.
+            if (legacyIdentifier!=null)
+                Check(SHA1.HashData(der.Span).AsSpan().SequenceEqual(legacyIdentifier));
+            if (certificateHash is { } bindingHash)
+                Check(Hash(bindingHash.Algorithm,der.ToArray()).AsSpan().SequenceEqual(bindingHash.Bytes));
             certificate = der;
         }
         return new(certificate ?? throw new InvalidDataException("Missing signer certificate."),signature,unsigned,time,
-            certificateHash != null,signingTime,digestName.Name!,imprint,policy,scheme.Pss);
+            certificateHash != null || legacyIdentifier!=null,signingTime,digestName.Name!,imprint,policy,scheme.Pss,
+            certificateHash?.Algorithm.Name ?? (legacyIdentifier!=null ? "SHA1" : null),bindings?.ConvertAll(b=>b.CertificateId ??
+                throw new InvalidDataException("Missing timestamp chain certificate.")));
     }
 
     private static HashAlgorithmName Digest(string oid) => oid switch
@@ -259,8 +284,11 @@ internal static class PdfCms
     }
 
     private static byte[] SignedAttributes(AsnReader signer,byte[] digest,bool timestamp,
-        ReadOnlyMemory<byte> issuer,ReadOnlyMemory<byte> serial,out (HashAlgorithmName Algorithm,byte[] Bytes)? certificateHash,out bool signingTime)
+        ReadOnlyMemory<byte> issuer,ReadOnlyMemory<byte> serial,out (HashAlgorithmName Algorithm,byte[] Bytes)? certificateHash,out bool signingTime,
+        out List<ChainBinding>? chain,out byte[]? legacyIdentifier)
     {
+        legacyIdentifier=null;
+        chain=null;
         signingTime = false;
         certificateHash = null;
         // RFC 5652 section 5.4 signs the DER SET OF tag, not the implicit [0].
@@ -290,14 +318,24 @@ internal static class PdfCms
                 signingTime = true;
                 continue;
             }
-            else if (oid == "1.2.840.113549.1.9.16.2.47")
+            else if (oid == "1.2.840.113549.1.9.16.2.47" || timestamp && oid == "1.2.840.113549.1.9.16.2.12")
             {
-                Check(certificateHash == null);
                 var binding = values.ReadSequence();
                 var certificates = binding.ReadSequence();
                 var first = certificates.ReadSequence();
-                var hash = first.PeekTag().HasSameClassAndValue(Asn1Tag.Sequence) ? Digest(Algorithm(first)) : HashAlgorithmName.SHA256;
-                certificateHash = (hash,first.ReadOctetString());
+                bool legacy=oid=="1.2.840.113549.1.9.16.2.12";
+                if (legacy)
+                {
+                    Check(legacyIdentifier==null);
+                    legacyIdentifier=first.ReadOctetString();
+                    Check(legacyIdentifier.Length==20);
+                }
+                else
+                {
+                    Check(certificateHash==null);
+                    var hash=first.PeekTag().HasSameClassAndValue(Asn1Tag.Sequence) ? Digest(Algorithm(first)) : HashAlgorithmName.SHA256;
+                    certificateHash=(hash,first.ReadOctetString());
+                }
                 if (first.HasData)
                 {
                     var identifier = first.ReadSequence();
@@ -308,6 +346,24 @@ internal static class PdfCms
                     directory.ThrowIfNotEmpty();
                     names.ThrowIfNotEmpty();
                     identifier.ThrowIfNotEmpty();
+                }
+                // Accept the ordered full intermediate list used by legacy TSAs.
+                // Require both an identifier and issuer/serial for each CA and
+                // constrain the subsequent trust walk to these exact certificates.
+                while (timestamp && certificates.HasData)
+                {
+                    if (!legacy || chain?.Count>=11) throw new NotSupportedException();
+                    var item=certificates.ReadSequence();
+                    var id=item.ReadOctetString();
+                    Check(id.Length==20);
+                    var identifier=item.ReadSequence();
+                    var names=identifier.ReadSequence();
+                    var directory=names.ReadSequence(new Asn1Tag(TagClass.ContextSpecific,4,true));
+                    (chain ??= []).Add(new(id,directory.ReadEncodedValue(),identifier.ReadIntegerBytes()));
+                    directory.ThrowIfNotEmpty();
+                    names.ThrowIfNotEmpty();
+                    identifier.ThrowIfNotEmpty();
+                    item.ThrowIfNotEmpty();
                 }
                 if (first.HasData || certificates.HasData || binding.HasData) throw new NotSupportedException();
             }

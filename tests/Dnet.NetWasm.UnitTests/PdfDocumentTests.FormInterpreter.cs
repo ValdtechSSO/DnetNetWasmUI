@@ -74,6 +74,110 @@ public sealed partial class PdfDocumentTests
         Assert.Equal(4,session.Current.FieldNames.Count);
     }
 
+    [Theory]
+    [InlineData("row",20,110)]
+    [InlineData("rl-row",120,20)]
+    public void Xfa_parallel_nested_subforms_paginate_repeats_and_reflow_edits(string direction,int left,int right)
+    {
+        var session=PdfDocument.OpenXdpSession(System.Text.Encoding.UTF8.GetBytes($"""
+            <xdp><template><subform name="book" layout="table" columnWidths="90pt 100pt">
+              <pageSet><pageArea><medium short="240pt" long="140pt"/>
+                <contentArea x="20pt" y="20pt" w="190pt" h="100pt"/></pageArea></pageSet>
+              <subform name="header" layout="row"><field name="title" colSpan="-1" h="30pt"/></subform>
+              <subform name="row" layout="{direction}">
+                <subform name="items" layout="tb">
+                  <subform name="line" layout="tb"><occur min="0" max="-1"/><field name="id" h="30pt"/></subform>
+                </subform>
+                <subform name="detail" layout="tb">
+                  <field name="note"><ui><textEdit multiLine="1"/></ui></field>
+                  <field name="ref" h="18pt"/>
+                </subform>
+              </subform>
+              <subform name="last" layout="row"><field name="end" colSpan="-1" h="22pt"/></subform>
+            </subform></template><datasets><data><book><row><items>
+              <line><id>1</id></line><line><id>2</id></line><line><id>3</id></line><line><id>4</id></line>
+            </items><detail><note>Initial</note><ref>keep</ref></detail></row></book></data></datasets></xdp>
+            """));
+        var doc=session.Current.Document;
+        Assert.Equal(3,doc.PageCount);
+        Assert.Equal(1,doc.AnnotationCount(0));
+        Assert.Equal(5,doc.AnnotationCount(1));
+        Assert.Equal(2,doc.AnnotationCount(2));
+        string raw=System.Text.Encoding.Latin1.GetString(doc.Save());
+        Assert.Contains($"/Rect [{left} 90 {left+90} 120 ]",raw);
+        Assert.Contains($"/Rect [{right} 98 {right+100} 120 ]",raw);
+        Assert.Contains("/Rect [20 68 210 90 ]",raw);
+        const string note="book[0].row[0].detail[0].note[0]";
+        const string id="book[0].row[0].items[0].line[3].id[0]";
+        session.Apply(new Dictionary<string,string>{{note,string.Join("\n",Enumerable.Range(1,14).Select(i=>"Part"+i))},{id,"edited"}});
+        doc=session.Current.Document;
+        Assert.Equal(4,doc.PageCount);
+        Assert.Contains("Part14",Text(doc.Extract(3).Save()));
+        Assert.Equal(2,doc.AnnotationCount(3));
+        Assert.Contains("/Rect [20 46 210 68 ]",System.Text.Encoding.Latin1.GetString(doc.Save()));
+        var reopened=PdfDocument.Open(session.SaveDynamic()).ConvertXfa();
+        Assert.Equal(4,reopened.Document.PageCount);
+        Assert.Equal("edited",DocumentConverter.Convert(reopened.Document.Save(),"nested.pdf").Metadata["form."+reopened.FieldNames[id]]);
+        session.Apply(new Dictionary<string,string>{{note,"short"}});
+        Assert.Equal(3,session.Current.Document.PageCount);
+        Assert.Equal(8,session.Current.FieldNames.Count);
+    }
+
+    [Fact]
+    public void Xfa_automatic_nested_columns_keep_each_repeated_group_together()
+    {
+        var view=PdfDocument.ImportXdp("""
+            <xdp><template><subform name="form" layout="table">
+              <pageSet><pageArea><medium short="200pt" long="120pt"/>
+                <contentArea x="20pt" y="20pt" w="160pt" h="80pt"/></pageArea></pageSet>
+              <subform name="row" layout="row">
+                <subform name="group" layout="tb"><occur min="2" max="2"/><keep intact="contentArea"/>
+                  <field name="id" h="30pt"/><field name="info" h="30pt"/>
+                </subform>
+                <subform name="right" layout="tb"><field name="ref"/></subform>
+              </subform>
+            </subform></template><datasets><data/></datasets></xdp>
+            """u8);
+        Assert.Equal(2,view.Document.PageCount);
+        Assert.Equal(3,view.Document.AnnotationCount(0));
+        Assert.Equal(2,view.Document.AnnotationCount(1));
+        string raw=System.Text.Encoding.Latin1.GetString(view.Document.Save());
+        Assert.Contains("/Rect [100 78 180 100 ]",raw);
+        Assert.Equal(2,raw.Split("/Rect [20 40 100 70 ]").Length-1);
+        Assert.Contains("form[0].row[0].group[1].info[0]",view.FieldNames.Keys);
+    }
+
+    [Fact]
+    public void Xfa_nested_table_moves_as_one_row_and_respects_intact_constraints()
+    {
+        static PdfXfaImport Import(string keep)=>PdfDocument.ImportXdp(System.Text.Encoding.UTF8.GetBytes($"""
+            <xdp><template><subform name="sheet" layout="table" columnWidths="100pt 60pt">
+              <pageSet><pageArea><medium short="200pt" long="120pt"/>
+                <contentArea x="20pt" y="20pt" w="160pt" h="80pt"/></pageArea></pageSet>
+              <subform layout="row"><field name="head" h="45pt" colSpan="-1"/></subform>
+              <subform name="line" layout="row">{keep}
+                <subform name="sub" layout="table" columnWidths="50pt 50pt">
+                  <subform name="item" layout="row"><occur min="0" max="-1"/>
+                    <field name="qty" h="25pt"/><field name="rate" h="25pt"/>
+                  </subform>
+                </subform>
+                <field name="total"/>
+              </subform>
+              <subform layout="row"><field name="tail" colSpan="-1"/></subform>
+            </subform></template><datasets><data><sheet><line><sub>
+              <item><qty>1</qty></item><item><qty>2</qty></item>{(keep.Length==0 ? "" : "<item><qty>3</qty></item><item><qty>4</qty></item>")}
+            </sub></line></sheet></data></datasets></xdp>
+            """));
+        var view=Import("");
+        Assert.Equal(2,view.Document.PageCount);
+        Assert.Equal(1,view.Document.AnnotationCount(0));
+        Assert.Equal(6,view.Document.AnnotationCount(1));
+        var raw=System.Text.Encoding.Latin1.GetString(view.Document.Save());
+        Assert.Contains("/Rect [120 50 180 100 ]",raw);
+        Assert.Contains("/Rect [20 28 180 50 ]",raw);
+        Assert.Throws<NotSupportedException>(()=>Import("<keep intact='pageArea'/>"));
+    }
+
     [Fact]
     public void Xfa_grid_aligns_spans_and_keeps_repeated_rows_together_across_pages()
     {

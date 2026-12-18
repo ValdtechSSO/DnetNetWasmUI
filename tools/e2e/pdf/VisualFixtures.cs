@@ -37,20 +37,20 @@ internal static class VisualFixtures
         Write("curves-output",PdfDocument.Open(CompositionFixtures.Curves()).CopyForViewing().Save());
     }
 
-    internal static void VerifyReader(string saved,string output,bool proWindows=false)
+    internal static void VerifyReader(string saved,string output,bool proWindows=false,bool proMac=false)
     {
         var bytes=File.ReadAllBytes(saved);
         var doc=PdfDocument.Open(bytes);
         var metadata=Dnet.Docling.DocumentConverter.Convert(bytes,"events.pdf").Metadata;
         if (doc.PageCount!=1 || !metadata.TryGetValue("form.status",out var status) || status!="APPROVED")
             throw new InvalidDataException("Expected the saved status from the Reader button action.");
-        if (proWindows)
+        if (proWindows || proMac)
         {
             if (!metadata.TryGetValue("form.batch",out var identity) ||
-                identity.Split('|') is not ["Exchange-Pro","WIN",var version] ||
+                identity.Split('|') is not ["Exchange-Pro",var platform,var version] || platform!=(proMac ? "MAC" : "WIN") ||
                 !decimal.TryParse(version,System.Globalization.NumberStyles.AllowDecimalPoint,
                     System.Globalization.CultureInfo.InvariantCulture,out var number) || number<6)
-                throw new InvalidDataException("Expected the Acrobat Pro Windows probe saved after Approve.");
+                throw new InvalidDataException("Expected the Acrobat Pro probe saved on the selected platform after approval.");
             Console.WriteLine($"Viewer reported {identity}");
         }
         var copy=doc.CopyForViewing().Save();
@@ -59,7 +59,7 @@ internal static class VisualFixtures
             throw new InvalidDataException("Saved appearance did not survive the static export.");
         using var stream=File.Open(output,FileMode.CreateNew);
         stream.Write(copy);
-        string viewer=proWindows ? "Acrobat Pro Windows probe" : "Reader";
+        string viewer=proMac ? "Acrobat Pro Mac probe" : proWindows ? "Acrobat Pro Windows probe" : "Reader";
         Console.WriteLine($"{viewer} round trip passed for {doc.RevisionCount} revisions.");
     }
 

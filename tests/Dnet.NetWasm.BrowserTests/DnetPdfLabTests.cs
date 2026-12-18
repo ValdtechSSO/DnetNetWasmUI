@@ -8,12 +8,12 @@ public sealed class DnetPdfLabTests
 {
     private sealed class PdfLabTheoryAttribute : TheoryAttribute
     {
-        public PdfLabTheoryAttribute(bool liveFixture=false)
+        public PdfLabTheoryAttribute(string? fixtures=null)
         {
             if (Environment.GetEnvironmentVariable("DNET_PDF_LAB") != "true")
                 Skip = "Run samples/DnetPdfLab/test.sh against its AOT publish.";
-            else if (liveFixture && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DNET_DIGICERT_FIXTURES")))
-                Skip = "Supply the fresh public DigiCert fixture directory for offline review.";
+            else if (fixtures!=null && string.IsNullOrEmpty(Environment.GetEnvironmentVariable(fixtures)))
+                Skip = $"Set {fixtures} for offline review of a fresh public TSA fixture.";
         }
     }
 
@@ -674,13 +674,28 @@ public sealed class DnetPdfLabTests
         await Assertions.Expect(page.Locator("#fieldLayer [data-field=Nombre]")).ToHaveValueAsync("Updated");
     }
 
-    [PdfLabTheory(liveFixture:true)]
+    [PdfLabTheory("DNET_DIGICERT_FIXTURES")]
     [InlineData("chromium")]
     [InlineData("webkit")]
-    public async Task Public_timestamp_chain_is_reviewed_offline_with_separate_trust_roles(string engine)
+    public Task Public_timestamp_chain_is_reviewed_offline_with_separate_trust_roles(string engine) =>
+        ReviewAuthority(engine,"digicert","g4.der","DNET_DIGICERT_FIXTURES");
+
+    [PdfLabTheory("DNET_SECTIGO_FIXTURES")]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
+    public Task Sectigo_archive_binds_both_intermediates(string engine) =>
+        ReviewAuthority(engine,"sectigo","usertrust.der","DNET_SECTIGO_FIXTURES");
+
+    [PdfLabTheory("DNET_GLOBALSIGN_FIXTURES")]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
+    public Task GlobalSign_archive_verifies_cross_signed_timestamp_path(string engine) =>
+        ReviewAuthority(engine,"globalsign","r6.der","DNET_GLOBALSIGN_FIXTURES");
+
+    private static async Task ReviewAuthority(string engine,string name,string anchor,string variable)
     {
-        string FilePath(string name)=>Path.GetFullPath(Path.Combine(
-            Environment.GetEnvironmentVariable("DNET_DIGICERT_FIXTURES")!,"digicert-"+name));
+        string FilePath(string file)=>Path.GetFullPath(Path.Combine(
+            Environment.GetEnvironmentVariable(variable)!,name+"-"+file));
         using var playwright=await Playwright.CreateAsync();
         await using var browser=await playwright[engine].LaunchAsync();
         var page=await browser.NewPageAsync();
@@ -689,12 +704,12 @@ public sealed class DnetPdfLabTests
         await page.SetInputFilesAsync("#file",FilePath("renewed.pdf"));
         await page.WaitForSelectorAsync("#canvas[aria-busy=false]");
         Assert.False(await page.IsVisibleAsync("#status.error"),await page.InnerTextAsync("#status"));
-        await Assertions.Expect(page.Locator("#name")).ToHaveTextAsync("digicert-renewed.pdf");
+        await Assertions.Expect(page.Locator("#name")).ToHaveTextAsync(name+"-renewed.pdf");
         await page.FillAsync("#archiveField","approval");
         await page.SetInputFilesAsync("#trustRoot",FilePath("root.der"));
         await page.ClickAsync("#validateTrust");
         await Assertions.Expect(page.Locator("#trustReport")).ToContainTextAsync("Resultado indeterminado");
-        await page.SetInputFilesAsync("#tsaRoot",FilePath("g4.der"));
+        await page.SetInputFilesAsync("#tsaRoot",FilePath(anchor));
         await page.ClickAsync("#validateTrust");
         await Assertions.Expect(page.Locator("#trustReport")).ToContainTextAsync("Cadena de evidencias verificada",new() { Timeout=20000 });
         await Assertions.Expect(page.Locator("#trustReport")).ToContainTextAsync("Sellos de documento verificados · 2");

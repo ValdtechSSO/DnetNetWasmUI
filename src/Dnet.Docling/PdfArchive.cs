@@ -22,6 +22,9 @@ public sealed record PdfArchiveStamp(string Name,int CoveredEnd,DateTimeOffset T
 public sealed record PdfArchiveProof(string SignatureName,string Kind,DateTimeOffset SecureThrough,
     string Digest,int RsaBits,string? ImprintDigest,string? TimestampPolicy)
 {
+    /// <summary>ESS certificate identifier digest. Policies can exclude legacy SHA1 identifiers independently of SHA-2 signatures and imprints.</summary>
+    public string? CertificateDigest { get; internal init; }
+
     /// <summary>CMS signature scheme verified for this proof, RSASSA-PKCS1-v1_5 or RSASSA-PSS.</summary>
     public string SignatureAlgorithm { get; internal init; } = "RSASSA-PKCS1-v1_5";
 }

@@ -72,6 +72,8 @@ For an archive review enter the exact approval field path, without the `signatur
 
 To replay the [DigiCert integration check](../../docs/pdf/ledger.md#thirty-first-pass-on-18-december-2026), open `digicert-renewed.pdf`, enter `approval` and use `digicert-root.der` as the test signer root. The archive result should remain indeterminate until you also select `digicert-g4.der` as the timestamp root. Keep the test root out of system trust stores.
 
+The [multi-authority fixtures](../../docs/pdf/ledger.md#thirty-second-pass-on-18-december-2026) follow the same procedure with the `approval` field. Pair `sectigo-renewed.pdf` with `sectigo-root.der` and `sectigo-usertrust.der`, or `globalsign-renewed.pdf` with `globalsign-root.der` and `globalsign-r6.der`. The first file in each pair is a short-lived local test root.
+
 To add or renew a document seal, open a signed PDF containing a CAdES approval with a verified signature timestamp. Use **Añadir o renovar sello de archivo**. Supply the approval name, roots, a new flat ASCII seal name and any new DER certificates, CRLs or OCSP responses. These files are embedded in the PDF. Download the SHA-256 timestamp request and have your chosen TSA issue a token. Keep the same input and evidence order. Supply the complete DER response (.tsr) or the token (.tst). The response can occupy up to 36 KiB, including a token of up to 32 KiB. Rejected or incomplete replies fail before embedding. A renewal skips duplicate evidence already present in unfiltered streams of the same DSS category. Only a verified incremental copy is downloaded. Open it for the next renewal. The Lab does not contact a TSA. Restricted signatures, nested form trees and XFA cannot be extended here.
 
 ### Encrypted documents

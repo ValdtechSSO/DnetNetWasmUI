@@ -52,15 +52,15 @@ internal sealed class PdfTrust : IDisposable
     }
 
     internal (string Chain,string? Revocation) Check(ReadOnlyMemory<byte> signer,IReadOnlyList<ReadOnlyMemory<byte>> intermediates,
-        DateTimeOffset? timestamp)
+        DateTimeOffset? timestamp,IReadOnlyList<string>? requiredChain)
     {
         string? revocation = revocations == null ? null : "unknown";
-        string status = CheckChain(signer,intermediates,timestamp,ref revocation);
+        string status = CheckChain(signer,intermediates,timestamp,requiredChain,ref revocation);
         return (status,revocation);
     }
 
     private string CheckChain(ReadOnlyMemory<byte> signer,IReadOnlyList<ReadOnlyMemory<byte>> intermediates,
-        DateTimeOffset? timestamp,ref string? revocation)
+        DateTimeOffset? timestamp,IReadOnlyList<string>? requiredChain,ref string? revocation)
     {
         var extra = new X509Certificate2Collection();
         try
@@ -89,6 +89,13 @@ internal sealed class PdfTrust : IDisposable
             policy.ExtraStore.AddRange(extra);
             policy.ExtraStore.AddRange(embedded);
             if (!chain.Build(leaf) || chain.ChainElements.Count < 2) return "untrusted";
+            if (requiredChain!=null)
+            {
+                if (chain.ChainElements.Count!=requiredChain.Count+2) return "untrusted";
+                for (int i=0;i<requiredChain.Count;i++)
+                    if (chain.ChainElements[i+1].Certificate.GetCertHashString(HashAlgorithmName.SHA256)!=requiredChain[i])
+                        return "untrusted";
+            }
             var anchor = chain.ChainElements[^1].Certificate.RawDataMemory;
             foreach (var root in roots)
             {

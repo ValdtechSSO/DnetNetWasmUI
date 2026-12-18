@@ -56,7 +56,7 @@ internal sealed class PdfArchiveTrust
     }
 
     internal (string Chain,string? Revocation) Check(ReadOnlyMemory<byte> signer,
-        IReadOnlyList<ReadOnlyMemory<byte>> intermediates,DateTimeOffset? timestamp)
+        IReadOnlyList<ReadOnlyMemory<byte>> intermediates,DateTimeOffset? timestamp,IReadOnlyList<string>? requiredChain)
     {
         var time = timestamp ?? signerTime ?? instant;
         var leaf = Parse(signer);
@@ -89,6 +89,8 @@ internal sealed class PdfArchiveTrust
                     child.AuthorityId != null && parent.SubjectId != null && !child.AuthorityId.AsSpan().SequenceEqual(parent.SubjectId) ||
                     !parent.PublicKey.Verify(child.Body,child.Signature,child.Algorithm)) continue;
                 bool root = windows.TryGetValue(id,out var entries);
+                if (requiredChain!=null && (root ? depth!=requiredChain.Count :
+                    depth>=requiredChain.Count || requiredChain[depth]!=id)) continue;
                 if (root && !entries!.Any(w=>w.From <= time && time < w.Until &&
                     (timestamp.HasValue ? w.Timestamps : w.Signatures))) continue;
                 string above = root ? "good" : Walk(parent,depth+1);

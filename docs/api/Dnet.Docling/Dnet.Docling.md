@@ -487,6 +487,7 @@ public sealed record PdfArchiveProof
 One verified CMS object. Kind is signature, signature-timestamp or document-timestamp. SecureThrough is the time of the next authenticated proof, or the verification time for the last seal. Digest names follow HashAlgorithmName. TimestampPolicy is the signed policy OID of an RFC 3161 token.
 
 - `public PdfArchiveProof(string SignatureName, string Kind, DateTimeOffset SecureThrough, string Digest, int RsaBits, string ImprintDigest, string TimestampPolicy)`: One verified CMS object. Kind is signature, signature-timestamp or document-timestamp. SecureThrough is the time of the next authenticated proof, or the verification time for the last seal. Digest names follow HashAlgorithmName. TimestampPolicy is the signed policy OID of an RFC 3161 token.
+- `public string CertificateDigest { get; }`: ESS certificate identifier digest. Policies can exclude legacy SHA1 identifiers independently of SHA-2 signatures and imprints.
 - `public string Digest { get; init; }`
 - `public string ImprintDigest { get; init; }`
 - `public string Kind { get; init; }`

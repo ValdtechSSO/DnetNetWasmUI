@@ -13,8 +13,10 @@ from pyhanko_certvalidator.policy_decl import (
 from pyhanko_certvalidator.registry import SimpleTrustManager
 
 roots = [x509.Certificate.load(Path("root.der").read_bytes())]
-if sys.argv[1:] == ["g4.der"]:
-    roots.append(x509.Certificate.load(Path("g4.der").read_bytes()))
+if len(sys.argv) > 1:
+    if len(sys.argv) != 2 or sys.argv[1] not in {"g4.der", "usertrust.der", "r6.der"}:
+        raise ValueError("Unexpected timestamp trust anchor")
+    roots.append(x509.Certificate.load(Path(sys.argv[1]).read_bytes()))
 rule = RevocationCheckingRule.CRL_REQUIRED
 certs = policy.CertValidationPolicySpec(
     trust_manager=SimpleTrustManager.build(trust_roots=roots),

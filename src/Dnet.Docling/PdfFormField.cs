@@ -351,8 +351,8 @@ internal sealed partial class PdfReader
             archiveProofs[(prefix,nested)] = new(prefix["signature.".Length..],
                 nested ? "signature-timestamp" : evidence.Time == null ? "signature" : "document-timestamp",
                 default,evidence.DigestName,evidence.Signature.Length*8,evidence.ImprintDigest,evidence.TimestampPolicy)
-                { SignatureAlgorithm = evidence.Pss ? "RSASSA-PSS" : "RSASSA-PKCS1-v1_5" };
-        var (chain,revocation) = checkChain(evidence.Certificate,intermediates!,evidence.Time);
+                { CertificateDigest=evidence.CertificateDigest, SignatureAlgorithm = evidence.Pss ? "RSASSA-PSS" : "RSASSA-PKCS1-v1_5" };
+        var (chain,revocation) = checkChain(evidence.Certificate,intermediates!,evidence.Time,evidence.RequiredChain);
         metadata[prefix+(nested ? ".timestampChain" : ".chain")] = chain;
         if (revocation != null) metadata[prefix+(nested ? ".timestampRevocation" : ".revocation")] = revocation;
     }

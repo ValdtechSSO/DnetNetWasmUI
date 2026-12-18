@@ -379,6 +379,7 @@ internal sealed partial class PdfReader
             if (specs.Length>128) return null;
             var columns=new double[specs.Length];
             var preferred=new double[specs.Length];
+            var flexible=new HashSet<int>();
             for (int i=0;i<specs.Length;i++)
                 if (specs[i]!="-1") columns[i]=Points(specs[i],0);
             foreach (var row in table.Children)
@@ -395,6 +396,7 @@ internal sealed partial class PdfReader
                     {
                         double explicitWidth=Points(cell.Attr("w"),0);
                         columns[index]=Math.Max(columns[index],explicitWidth);
+                        if (explicitWidth==0 && cell.Name=="subform") flexible.Add(index);
                         if (explicitWidth==0 && cell.Name is "field" or "draw")
                         {
                             if (!reflow)
@@ -435,15 +437,126 @@ internal sealed partial class PdfReader
             double scale=extra==0 ? 0 : Math.Clamp(room/extra,0,1);
             for (int i=0;i<columns.Length;i++)
                 columns[i]+=scale*Math.Max(0,preferred[i]-columns[i]);
+            if (flexible.Count!=0 && room>extra)
+                foreach (int i in flexible) columns[i]+=(room-extra)/flexible.Count;
             return columns;
         }
 
-        bool Flow(Part part,string prefix,double left,double available,double[]? grid=null)
+        static bool Intact(Part node) => node.Child("keep")?.Attr("intact") is "pageArea" or "contentArea";
+
+        bool MergeCell(List<object> items,double? stretch=null)
+        {
+            if ((budget-=items.Count)<0 || items.Count>10000-widgets.Count) return false;
+            foreach (Dict widget in items)
+            {
+                var rect=(List<object>)widget["/Rect"];
+                double Read(int index)=>double.Parse((string)rect[index],CultureInfo.InvariantCulture);
+                double high=Read(3)-(y-top), low=stretch.HasValue ? high-stretch.Value : Read(1)-(y-top);
+                if (low<height-bottom-.01 || high>height-top+.01 || high<=low) return false;
+                rect[1]=Number(low);
+                rect[3]=Number(high);
+                widgets.Add(widget);
+            }
+            return true;
+        }
+
+        // A nested grid cell is its own vertical flow. Stage each column at the
+        // content origin, then merge like-numbered pages. Moving a row must not
+        // instantiate controls or dispatch events a second time.
+        bool NestedRow(Part part,string prefix,double left,double available,double[] grid,bool reverse)
+        {
+            var parentPages=pages;
+            var parentWidgets=widgets;
+            double parentY=y;
+            bool nextPage=pageBreak, after=false;
+            var columns=new List<(List<object> Pages,Part Cell)>();
+            int column=0, count=1;
+            double offset=0, extent=Points(part.Attr("h"),0);
+            if (extent>bottom-top+.01) return false;
+            foreach (var cell in part.Children)
+            {
+                if (--budget<0 || cell.Name=="exclGroup") return false;
+                if (cell.Name is not ("subform" or "field" or "draw")) continue;
+                string path=prefix+cell.Attr("name")+"[0]";
+                string state=cell.Attr("presence");
+                if (reflow && cell.Child("occur")==null)
+                    state=metadata.GetValueOrDefault("xfa.presence."+path) ?? state;
+                if (state=="hidden" && (reflow || cell.Child("event")==null)) continue;
+                int span=SpanOf(cell,grid.Length-column);
+                if (span<1 || span>grid.Length-column) return false;
+                double w=0;
+                for (int i=0;i<span;i++) w+=grid[column++];
+                double x=reverse ? left+available-offset-w : left+offset;
+                offset+=w;
+                pages=[];
+                pageBreak=false;
+                AddPage();
+                var wrapper=new Part("gridCell") { Attributes=new() { ["layout"]="tb" } };
+                wrapper.Children.Add(cell);
+                if (!Flow(wrapper,prefix,x,w) || pages.Count>128 || y>bottom+.01 ||
+                    pages.Count>1 && (Intact(part) || cell.Name!="subform" && Intact(cell))) return false;
+                after |= pageBreak;
+                columns.Add((pages,cell));
+                double end=Math.Max(y-top,pages.Count==1 ? Points(cell.Attr("h"),0) : 0);
+                if (pages.Count>count) { count=pages.Count; extent=end; }
+                else if (pages.Count==count) extent=Math.Max(extent,end);
+            }
+            if (extent>bottom-top+.01) return false;
+            pages=parentPages;
+            widgets=parentWidgets;
+            y=parentY;
+            if (nextPage || count>1 || y+extent>bottom+.01)
+            {
+                if (widgets.Count!=0) AddPage();
+                y=top;
+            }
+            if (pages.Count+count-1>128) return false;
+            for (int i=0;i<count;i++)
+            {
+                if (i>0) AddPage();
+                foreach (var (staged,cell) in columns)
+                {
+                    if (i>=staged.Count) continue;
+                    var items=(List<object>)((Dict)staged[i])["/Annots"];
+                    bool stretch=cell.Name!="subform" && staged.Count==1 && items.Count==1 && cell.Child("caption")==null;
+                    if (!MergeCell(items,stretch ? count==1 ? extent : bottom-top : null)) return false;
+                }
+            }
+            y+=extent;
+            pageBreak=after || part.Child("breakAfter")?.Attr("targetType") is "pageArea" or "contentArea";
+            return true;
+        }
+
+        bool Flow(Part part,string prefix,double left,double available,double[]? grid=null,bool staged=false)
         {
             if (--budget < 0 || prefix.Length > 1024 || available < 5) return false;
             if (part == root && part.Attr("presence") is "hidden" or "invisible") return true;
             string layout = part.Attr("layout");
             if (layout is not ("" or "position" or "tb" or "lr-tb" or "rl-tb" or "row" or "rl-row" or "table")) return false;
+            if (!staged && grid==null && Intact(part) && layout is "tb" or "table")
+            {
+                // Keep each occurrence together, even inside another staged cell.
+                var outer=(pages,widgets,y,pageBreak);
+                pages=[];
+                pageBreak=false;
+                AddPage();
+                if (!Flow(part,prefix,left,available,null,true) || pages.Count!=1) return false;
+                var group=widgets;
+                bool after=pageBreak;
+                double extent=Math.Max(y-top,Points(part.Attr("h"),0));
+                if (extent>bottom-top+.01) return false;
+                (pages,widgets,y,pageBreak)=outer;
+                if (pageBreak || part.Child("breakBefore")?.Attr("targetType") is "pageArea" or "contentArea" ||
+                    y+extent>bottom+.01)
+                {
+                    if (widgets.Count!=0) AddPage();
+                    y=top;
+                }
+                if (pages.Count>128 || !MergeCell(group)) return false;
+                y+=extent;
+                pageBreak=after;
+                return true;
+            }
             bool positioned = layout is "" or "position", reverse = layout is "rl-tb" or "rl-row";
             bool horizontal = reverse || layout is "lr-tb" or "row";
             double[]? columns=null;
@@ -455,12 +568,14 @@ internal sealed partial class PdfReader
             if (part.Child("breakBefore")?.Attr("targetType") is "pageArea" or "contentArea") pageBreak = true;
             if (grid!=null)
             {
+                if (part.Children.Any(c=>c.Name=="subform"))
+                    return NestedRow(part,prefix,left,available,grid,reverse);
                 // Measure all cells before moving a repeated row onto the next page.
                 rowHeight=Points(part.Attr("h"),0);
                 int atColumn=0;
                 double start=0;
                 var cells=new List<(Part Node,string Key,double X,double Width,List<string>? Lines,double Advance)>();
-                bool canSplit=part.Child("keep")?.Attr("intact") is not ("pageArea" or "contentArea");
+                bool canSplit=!Intact(part);
                 foreach (var cell in part.Children)
                 {
                     if (--budget<0) return false;
@@ -475,8 +590,7 @@ internal sealed partial class PdfReader
                     double h=Math.Max(10,Points(cell.Attr("h"),22));
                     List<string>? lines=null;
                     double advance=0;
-                    canSplit &= cell.Name!="subform" && state!="invisible" && h<=bottom-top &&
-                        cell.Child("keep")?.Attr("intact") is not ("pageArea" or "contentArea");
+                    canSplit &= state!="invisible" && h<=bottom-top && !Intact(cell);
                     if (reflow && cell.Name=="field" && cell.Attr("h").Length==0 &&
                         controls.TryGetValue(path,out var field) && int.TryParse(field.Get("/Ff") as string,out int flags) &&
                         (flags&4096)!=0 && FieldText(field.Get("/V")) is string value)
@@ -585,7 +699,7 @@ internal sealed partial class PdfReader
                 if (presence == "hidden") continue;
                 bool invisible = presence == "invisible";
                 double offset = positioned ? Points(child.Attr("x"),0) : 0;
-                double w = Math.Min(Points(child.Attr("w"),available),available-offset);
+                double w = part.Name=="gridCell" ? available : Math.Min(Points(child.Attr("w"),available),available-offset);
                 double h = Math.Clamp(Points(child.Attr("h"),22),10,bottom-top);
                 if (grid!=null)
                 {
@@ -664,7 +778,6 @@ internal sealed partial class PdfReader
                     if (min < 0 || initial < 0 || max < 0) return false;
                     int required = groups.Contains(key) ? min : Math.Max(min,initial);
                     double previousY = y;
-                    int initialPage=pages.Count;
                     y = at;
                     for (int i = 0; i < max; i++)
                     {
@@ -685,7 +798,6 @@ internal sealed partial class PdfReader
                             }
                         var childGrid=child.Attr("layout") is "row" or "rl-row" ? columns : null;
                         if (!Flow(child,name.Length == 0 ? prefix : path+".",x,w,childGrid)) return false;
-                        if (grid!=null && (y>at+h+.01 || pages.Count!=initialPage)) return false;
                     }
                     if (positioned) y = Math.Max(y,previousY);
                     else if (horizontal) { row = Math.Max(row,y-at); cursor += w; y = previousY; }

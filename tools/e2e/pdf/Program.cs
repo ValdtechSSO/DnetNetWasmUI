@@ -3,6 +3,56 @@ using Dnet.Pdf;
 using Dnet.Pdf.Rendering;
 using Dnet.Docling;
 
+// Only the root file is caller-selected. Never fetch endpoints from a document or certificate.
+(string Name,string Variable,string Root,string Pin,string Server,string[] Lists)[] authorities=[
+    ("digicert","DNET_DIGICERT_G4","g4","552F7BDCF1A7AF9E6CE672017F4F12ABF77240C78E761AC203D1D9D20AC89988",
+        "timestamp.digicert.com",["crl3.digicert.com/DigiCertTrustedG4TimeStampingRSA4096SHA2562025CA1.crl",
+        "crl3.digicert.com/DigiCertTrustedRootG4.crl"]),
+    ("sectigo","DNET_SECTIGO_USERTRUST","usertrust","E793C9B02FD8AA13E21C31228ACCB08119643B749C898964B1746D46C3D4CBD2",
+        "timestamp.sectigo.com",["crl.sectigo.com/SectigoPublicTimeStampingCAR41.crl",
+        "crl.sectigo.com/SectigoPublicTimeStampingRootR46.crl","crl.usertrust.com/USERTrustRSACertificationAuthority.crl"]),
+    ("globalsign","DNET_GLOBALSIGN_R6","r6","2CABEAFE37D06CA22ABA7391C0033D25982952C453647349763A3AB5AD6CCF69",
+        "timestamp.globalsign.com/tsa/r45standard",["crl.globalsign.com/gsoffliner45timestampca2025.crl",
+        "crl.globalsign.com/timestamprootr45.crl","crl.globalsign.com/root-r6.crl"])
+];
+
+if (args is ["--verify-tsa",var issuerName,var fixtureFolder])
+{
+    var provider=authorities.Single(a=>a.Name==issuerName);
+    byte[] Fixture(string suffix) => File.ReadAllBytes(Path.Combine(fixtureFolder,provider.Name+"-"+suffix));
+    var anchor=Fixture(provider.Root+".der");
+    if (Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(anchor))!=provider.Pin)
+        throw new InvalidDataException("Unexpected timestamp trust anchor.");
+    var policy=new PdfArchivePolicy([
+        new(Fixture("root.der"),DateTimeOffset.MinValue,DateTimeOffset.MaxValue,Timestamps:false),
+        new(anchor,DateTimeOffset.MinValue,DateTimeOffset.MaxValue,Signatures:false)]);
+    var archive=Fixture("renewed.pdf");
+    var report=DocumentConverter.ValidatePdfArchiveWithPolicy(archive,"approval",policy);
+    if (report.Status!="evidence-verified" || report.Stamps.Count!=2 || report.Proofs.Count!=4 ||
+        report.Proofs.Any(p=>p.Digest is not ("SHA256" or "SHA384" or "SHA512") ||
+            p.Kind!="signature" && p.ImprintDigest!="SHA256"))
+        throw new InvalidDataException($"Invalid fixture or incomplete proofs. {report.Reason}");
+    var strict=DocumentConverter.ValidatePdfArchiveWithPolicy(archive,"approval",
+        policy with { AcceptProof=p=>p.CertificateDigest is "SHA256" or "SHA384" or "SHA512" });
+    if (provider.Name=="sectigo" ? strict.Reason!="proof-policy-rejected" : strict.Status!="evidence-verified")
+        throw new InvalidDataException("Unexpected ESS identifier policy outcome. Check for issuer rotation.");
+    if (DocumentConverter.ValidatePdfArchiveWithPolicy(archive,"approval",
+        policy with { Anchors=[policy.Anchors[0]] }).Status=="evidence-verified")
+        throw new InvalidDataException("A timestamp cannot be trusted without a TSA anchor.");
+    archive[7]^=1; // Change the signed PDF version digit without disturbing the byte ranges.
+    if (DocumentConverter.ValidatePdfArchiveWithPolicy(archive,"approval",policy).Status=="evidence-verified")
+        throw new InvalidDataException("A modified revision was accepted.");
+    Console.WriteLine($"{issuerName} verified, ESS {report.Proofs[^1].CertificateDigest}, SHA-2 identifier policy {strict.Status}, missing root and tamper rejected.");
+    return;
+}
+
+if (args is ["--acrobat-native",..] or ["--acrobat-fill-reviewed",..])
+{
+    try { NativeAcrobat.Run(args); }
+    catch (Exception ex) { Console.Error.WriteLine(ex.Message); Environment.ExitCode=1; }
+    return;
+}
+
 if (args is ["--strategic",var strategicDirectory])
 {
     StrategicFixtures.Write(strategicDirectory);
@@ -617,6 +667,7 @@ try
     if (seals["signature.date.integrity"]!="verified" || seals["signature.date.coverage"]!="whole-file")
         throw new InvalidDataException("Timestamp verification failed.");
     Console.WriteLine("Second signature and RFC 3161 document timestamp verified.");
+    var enabled=authorities.Where(a=>!string.IsNullOrEmpty(Environment.GetEnvironmentVariable(a.Variable))).ToArray();
     if (Run("openssl","list","-options","cms").Contains("no_signing_time",StringComparison.Ordinal))
     {
         Run("openssl","req","-new","-x509","-newkey","rsa:2048","-nodes","-subj","/CN=Dnet archive root",
@@ -719,26 +770,24 @@ try
         Console.WriteLine("CAdES, embedded CRL, two RFC 3161 seals and archive evidence verified.");
         if (Environment.GetEnvironmentVariable("DNET_PYHANKO") is {Length:>0} checker)
             Console.WriteLine(Run(checker,Path.GetFullPath("tools/e2e/pdf/check_lta.py")).Trim());
-        // Explicit opt-in only. Never accept a document or endpoint from outside this fixture.
-        if (Environment.GetEnvironmentVariable("DNET_DIGICERT_G4") is {Length:>0} anchorPath)
+        foreach (var authority in enabled)
         {
-            var g4=File.ReadAllBytes(anchorPath);
-            if (Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(g4))!=
-                "552F7BDCF1A7AF9E6CE672017F4F12ABF77240C78E761AC203D1D9D20AC89988")
-                throw new InvalidDataException("Expected the independently trusted DigiCert Trusted Root G4 DER certificate.");
-            Write("g4.der",g4);
-            Run("openssl","x509","-inform","DER","-in","g4.der","-out","g4.pem");
-            byte[] Crl(string issuer)
+            var anchor=File.ReadAllBytes(Environment.GetEnvironmentVariable(authority.Variable)!);
+            if (Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(anchor))!=authority.Pin)
+                throw new InvalidDataException($"Unexpected {authority.Name} trust anchor.");
+            Write(authority.Root+".der",anchor);
+            Run("openssl","x509","-inform","DER","-in",authority.Root+".der","-out","anchor.pem");
+            byte[] Crl(string url)
             {
                 Run("curl","-q","-fsS","--max-filesize","2097152","--max-time","30",
-                    "http://crl3.digicert.com/"+issuer+".crl","-o",issuer+".crl");
-                return Read(issuer+".crl");
+                    "http://"+url,"-o","issuer.crl");
+                return Read("issuer.crl");
             }
-            var liveEvidence=new PdfDssEvidence([Read("approval.der"),Read("root.der"),g4],
-                [Read("crl.der"),Crl("DigiCertTrustedG4TimeStampingRSA4096SHA2562025CA1"),Crl("DigiCertTrustedRootG4")],[]);
+            var liveEvidence=new PdfDssEvidence([Read("approval.der"),Read("root.der"),anchor],
+                [Read("crl.der"),..authority.Lists.Select(Crl)],[]);
             var livePolicy=new PdfArchivePolicy([
                 new(Read("root.der"),DateTimeOffset.MinValue,DateTimeOffset.MaxValue,Timestamps:false),
-                new(g4,DateTimeOffset.MinValue,DateTimeOffset.MaxValue,Signatures:false)]);
+                new(anchor,DateTimeOffset.MinValue,DateTimeOffset.MaxValue,Signatures:false)]);
             byte[] Timestamp(ReadOnlySpan<byte> before,ReadOnlySpan<byte> after)
             {
                 using var hash=System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
@@ -746,24 +795,25 @@ try
                 hash.AppendData(after);
                 Run("openssl","ts","-query","-digest",Convert.ToHexString(hash.GetHashAndReset()),"-sha256","-cert","-out","live.tsq");
                 Run("curl","-q","-fsS","--max-filesize","36864","--max-time","30","-H","Content-Type: application/timestamp-query",
-                    "--data-binary","@live.tsq","http://timestamp.digicert.com","-o","live.tsr");
-                Run("openssl","ts","-verify","-queryfile","live.tsq","-in","live.tsr","-CAfile","g4.pem");
+                    "--data-binary","@live.tsq","http://"+authority.Server,"-o","live.tsr");
+                Run("openssl","ts","-verify","-queryfile","live.tsq","-in","live.tsr","-CAfile","anchor.pem");
                 return Read("live.tsr");
             }
             var approval=PdfDocument.AppendTimestampedSignature(original,"approval",DateTimeOffset.UtcNow,issue,Timestamp);
             var liveArchive=PdfDocument.SealArchive(approval,"approval","archive",liveEvidence,Timestamp,livePolicy,out _);
             var renewal=PdfDocument.SealArchive(liveArchive,"approval","renewal",new([],[],[]),Timestamp,livePolicy,out var liveReport);
-            if (liveReport.Stamps.Count!=2 || liveReport.Proofs.Count!=4 || !renewal.AsSpan().StartsWith(liveArchive) ||
+            if (liveReport.Status!="evidence-verified" || liveReport.Stamps.Count!=2 || liveReport.Proofs.Count!=4 || !renewal.AsSpan().StartsWith(liveArchive) ||
                 DocumentConverter.ValidatePdfArchiveWithPolicy(renewal,"approval",trust).Status=="evidence-verified")
-                throw new InvalidDataException("Unexpected DigiCert proof chain or trust decision.");
+                throw new InvalidDataException($"Unexpected {authority.Name} proof chain or trust decision.");
             Check("renewed.pdf",renewal);
-            Console.WriteLine($"DigiCert {liveReport.Status}, {liveReport.Proofs.Count} proofs, latest seal {liveReport.Stamps[^1].Time:O}");
+            Write(authority.Name+"-renewed.pdf",renewal);
+            Console.WriteLine($"{authority.Name} {liveReport.Status}, {liveReport.Proofs.Count} proofs, latest seal {liveReport.Stamps[^1].Time:O}");
             if (Environment.GetEnvironmentVariable("DNET_PYHANKO") is {Length:>0} liveChecker)
-                Console.WriteLine(Run(liveChecker,Path.GetFullPath("tools/e2e/pdf/check_lta.py"),"g4.der").Trim());
+                Console.WriteLine(Run(liveChecker,Path.GetFullPath("tools/e2e/pdf/check_lta.py"),authority.Root+".der").Trim());
         }
     }
     else if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DNET_PYHANKO")) ||
-        !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DNET_DIGICERT_G4")))
+        enabled.Length>0)
         throw new NotSupportedException("The requested archive checks require OpenSSL with -no_signing_time.");
     else Console.WriteLine("Skipped CAdES issuance. OpenSSL with -no_signing_time required.");
     var meta = DocumentConverter.Convert(signed,"signed.pdf").Metadata;
@@ -787,11 +837,13 @@ try
             File.Copy(Path.Combine(directory.FullName,name),Path.Combine(samples,name));
         string approvalPath=Path.Combine(directory.FullName,"visible.pdf");
         if (File.Exists(approvalPath)) File.Copy(approvalPath,Path.Combine(samples,"visible.pdf"));
-        if (File.Exists(Path.Combine(directory.FullName,"g4.der")))
+        foreach (var authority in enabled)
         {
-            // Copy only the test PDF and the two public trust anchors for offline Lab checks.
-            foreach (string file in new[]{"renewed.pdf","root.der","g4.der"})
-                File.Copy(Path.Combine(directory.FullName,file),Path.Combine(samples,"digicert-"+file));
+            // Export public material only, under distinct names when several issuers run together.
+            string prefix=authority.Name+"-";
+            foreach (string file in new[]{"root.der",authority.Root+".der"})
+                File.Copy(Path.Combine(directory.FullName,file),Path.Combine(samples,prefix+file));
+            File.Copy(Path.Combine(directory.FullName,prefix+"renewed.pdf"),Path.Combine(samples,prefix+"renewed.pdf"));
         }
     }
 }

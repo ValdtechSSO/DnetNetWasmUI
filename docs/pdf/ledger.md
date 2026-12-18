@@ -2,6 +2,45 @@
 
 Starting point `db5f2e1`. Existing Docling extraction, rendering, form revisions and archive evidence checks and Dnet.Image.Pdf generation are inherited. Count only new public operations here. A phase stays partial until its outstanding scope is independently checked. Reopen a passing case only with a failing fixture, a newly agreed requirement or a named metric and baseline. Record the change and outcome in this file. Keep unsupported inputs explicit.
 
+## Thirty-second pass on 18 December 2026
+
+Base `1342db9`. FORM-26–28 remain the baseline. This pass adds a separate desktop host, nested table-cell layout and two additional timestamp chains. No printer access, changes to viewer security settings or network access from the browser.
+
+| ID | Change | Evidence and remaining scope |
+| --- | --- | --- |
+| FORM-29 | [Native Acrobat host](../../tools/e2e/pdf/NativeAcrobat.cs) and [desktop drivers](../../tools/e2e/pdf/native-acrobat.js) for [Apple events](https://opensource.adobe.com/dc-acrobat-sdk-docs/library/interapp/IAC_API_AppleEvtObjects.html) and [Windows OLE](https://opensource.adobe.com/dc-acrobat-sdk-docs/library/interapp/IAC_API_OLE_Objects.html). Edit and recalculate text fields in a reviewed local copy, save and independently reopen. A synthetic approval also checks open-event state, viewer edition, platform, version and flattened appearance. | 10/10 [driver contract tests](../../tools/e2e/pdf/native-acrobat.test.mjs) with simulated applications. The CLI refused duplicate updates, protected controls and a signed PDF before launch. The macOS script compiled, but the actual launch returned application unavailable (-2700). Cross-published the Windows x64 kit and verified its archive and SHA-256. **Partial** pending a licensed desktop run on each platform. The manual button check stays separate. See [desktop instructions](../../tools/e2e/pdf/desktop.md). |
+| FORM-30 | [XFA nested rows](../../src/Dnet.Docling/PdfXfa.cs) stage cells independently, merge matching continuation pages and place the following row below the longest column. Repeated intact vertical groups move as units. Automatic subform columns share remaining space. | Three failing import cases reproduced before the change. Four [new cases](../../tests/Dnet.NetWasm.UnitTests/PdfDocumentTests.FormInterpreter.cs) pass, including both directions, an inner grid, exact widget rectangles, intact groups, three to four pages after edits, dynamic save and reopen, and shrinking back to three. Oversized intact groups cannot fit. Split multiline fragments remain static in AcroForm output. |
+| FORM-31 | [CMS](../../src/Dnet.Docling/PdfCms.cs) checks legacy ESSCertID for RFC 3161 and publishes the effective identifier digest on each proof. Bind listed intermediates by hash, issuer and serial and require the matching ordered path in platform and managed trust checks. The SHA-2 signature and imprint requirements remain. | Sectigo initially failed with `unverified-document-timestamp`. Its signed list identifies two intermediates. Rechecking the DigiCert fixture exposed a dual-attribute case in both browsers. Both identifier versions must match the same signer. A SHA-2-only identifier policy accepts GlobalSign and DigiCert and withholds approval for Sectigo. No general SHA-1 signature support. See [RFC 5816](https://www.rfc-editor.org/rfc/rfc5816.html). |
+
+Release results increased from 620 to 624 passing unit cases and from 40 to 44 passing Lab cases across Chromium and WebKit. No skips in the fixture-enabled run. The API reference, forbidden API, third-party and seven package checks passed, including both isolated consumers. Repeat the desktop contracts with `node --test tools/e2e/pdf/native-acrobat.test.mjs`.
+
+### Additional timestamp authorities
+
+The [harness](../../tools/e2e/pdf/Program.cs) generated separate synthetic approvals and sent three RFC 3161 requests per archive to [Sectigo](https://www.sectigo.com/resource-library/time-stamping-server) and [GlobalSign](https://support.globalsign.com/digital-certificates/digital-certificate-installation/timestamping-microsoft-windows). The HTTP requests contained SHA-256 imprints and nonces. The harness retrieved signed CRLs from fixed addresses. No PDF, signing key or personal document left the machine. The independently supplied roots were extracted from the local trust bundle and pinned. OpenSSL verified the replies, qpdf checked the files and Dnet.Pdf verified four proofs per archive. Local-only pyHanko with mandatory CRLs returned `AdES-LTA OK` and rejected the edited copies with `HASH_FAILURE`. This is interoperability evidence for the tested chains and dates. It does not certify regulatory compliance.
+
+| Provider | Required profile for this fixture | Latest archive seal (UTC) | Browser result |
+| --- | --- | --- | --- |
+| DigiCert (reused FORM-28) | Trusted Root G4, ESSCertID and ESSCertIDv2 | 2026-12-18 07:09:00 | Both passed |
+| GlobalSign | Root R6, cross-signed Timestamping Root R45, ESSCertIDv2 | 2026-12-18 07:18:52 | Both passed |
+| Sectigo | USERTrust RSA Certification Authority, cross-signed Time Stamping Root R46, ESSCertID | 2026-12-18 07:19:52 | Both passed |
+
+Each optional issuer variable enables live requests for that provider only. Use the same prerequisites as pass 31. The timestamp paths and CRL names may change upon issuer rotation. Use fresh test roots and evidence for current-time checks. The generated signer roots expire after one day. Keep them out of system trust stores.
+
+```sh
+export DNET_SECTIGO_USERTRUST=/absolute/path/to/usertrust-rsa.der
+export DNET_GLOBALSIGN_R6=/absolute/path/to/globalsign-r6.der
+export DNET_PYHANKO=/absolute/path/to/python-with-pyhanko
+export DNET_PDF_EDIT_SAMPLES="$(mktemp -d)"
+dotnet run --project tools/e2e/pdf -c Release
+export DNET_SECTIGO_FIXTURES="$DNET_PDF_EDIT_SAMPLES"
+export DNET_GLOBALSIGN_FIXTURES="$DNET_PDF_EDIT_SAMPLES"
+dotnet run --project tools/e2e/pdf -c Release -- --verify-tsa sectigo "$DNET_SECTIGO_FIXTURES"
+dotnet run --project tools/e2e/pdf -c Release -- --verify-tsa globalsign "$DNET_GLOBALSIGN_FIXTURES"
+samples/DnetPdfLab/test.sh
+```
+
+The `--verify-tsa` checks are offline and include missing trust, modified content and a strict ESS identifier policy. For all 44 Lab cases also supply `DNET_DIGICERT_FIXTURES` from pass 31 and the OCR assets. Only the two public roots and the renewed PDF per issuer are needed for offline review.
+
 ## Thirty-first pass on 18 December 2026
 
 Base `53e6bc5`. Keep FORM-22–25 as the baseline. This pass reuses the Acrobat command executor, XFA grid and RFC 3161 reader. It adds a managed route to review actions, measurement and page fragments for tables, and an independent live timestamp check.

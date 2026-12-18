@@ -44,7 +44,7 @@ internal static class CompositionFixtures
         "/AP << /N << /Done 5 0 R >> /D 5 0 R /R 5 0 R >> >>",
         Stream("/Subtype /Form /BBox [0 0 20 20] /Resources << >>","1 0 0 rg 2 2 16 16 re f"));
 
-    internal static byte[] MissingAppearances(string fieldOptions="",string name="Alicia Vega",bool scripted=false,bool probe=false)
+    internal static byte[] MissingAppearances(string fieldOptions="",string name="Alicia Vega",bool scripted=false,bool probe=false,bool native=false)
     {
         static string Widget(string bounds,string entries,string style="/BG [0.94 0.97 1] /BC [0.3 0.48 0.64]") =>
             $"<< /Type /Annot /Subtype /Widget /F 4 /Rect [{bounds}] /P 3 0 R /MK << {style} >> {entries} >>";
@@ -58,6 +58,17 @@ internal static class CompositionFixtures
             onButton="/A << /S /JavaScript /JS (if \\(this.getField\\('status'\\).value=='READY'\\) { "+
                 "this.getField\\('batch'\\).value=app.viewerType+'|'+app.platform+'|'+app.viewerVersion; "+
                 "mark\\(this,'APPROVED'\\); }) >>";
+            if (native)
+            {
+                // Both the button and the native host call the same document function.
+                const string setup="function mark(doc,s){doc.getField('status').value=s;} "+
+                    "function dnetApprove(){if(this.getField('status').value!='READY') throw Error('Missing open event');"+
+                    "this.getField('batch').value=app.viewerType+'|'+app.platform+'|'+app.viewerVersion;"+
+                    "mark(this,'APPROVED');}";
+                names="/Names << /JavaScript << /Names [(Setup) << /S /JavaScript /JS <"+
+                    Convert.ToHexString(Encoding.ASCII.GetBytes(setup))+"> >>] >> >>";
+                onButton="/A << /S /JavaScript /JS (dnetApprove\\(\\);) >>";
+            }
         }
         string batch=probe ? "/Ff 1 /DA (/Helv 0 Tf 0 g) " : "";
         return Build($"""

@@ -7,6 +7,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="native-acrobat.js" LogicalName="native-acrobat.js" />
     <ProjectReference Include="../../../src/Dnet.Pdf.Rendering/Dnet.Pdf.Rendering.csproj" />
     <ProjectReference Include="../../../src/Dnet.Image.ColorManagement/Dnet.Image.ColorManagement.csproj" />
   </ItemGroup>
