@@ -140,7 +140,7 @@ internal sealed partial class PdfFont
 
     internal bool Vertical { get; private set; }
     private double verticalAdvance = -1, verticalOrigin = .88;
-    private readonly List<(int First,int Last,double Advance,double X,double Y)> verticalMetrics = [];
+    private readonly List<(int First,int Last,(double Advance,double X,double Y) Value)> verticalMetrics = [];
 
     private void ReadVertical(Dict cid, Func<object?,object?> resolve)
     {
@@ -149,11 +149,13 @@ internal sealed partial class PdfFont
         if (resolve(cid.Get("/DW2")) is List<object> { Count: 2 } defaults)
             (verticalOrigin,verticalAdvance) = (N(defaults[0]),N(defaults[1]));
         if (resolve(cid.Get("/W2")) is not List<object> entries) return;
+        bool unordered=false;
         void Add(int first,int last,List<object> values,int at)
         {
             if (first < 0 || last < first || last > 65535 || at+2 >= values.Count ||
-                verticalMetrics.Count > 0 && first <= verticalMetrics[^1].Last) throw new InvalidDataException("Invalid W2.");
-            verticalMetrics.Add((first,last,N(values[at]),N(values[at+1]),N(values[at+2])));
+                verticalMetrics.Count >= 65536) throw new InvalidDataException("Invalid W2.");
+            if (verticalMetrics.Count>0 && first<=verticalMetrics[^1].Last) unordered=true;
+            verticalMetrics.Add((first,last,(N(values[at]),N(values[at+1]),N(values[at+2]))));
         }
         for (int i = 0; i < entries.Count;)
         {
@@ -169,6 +171,7 @@ internal sealed partial class PdfFont
                 i += 3;
             }
         }
+        if (unordered) SortMetrics(verticalMetrics);
     }
 
     internal (double Advance,double X,double Y) VerticalMetrics(int code)
@@ -180,7 +183,7 @@ internal sealed partial class PdfFont
             var metric = verticalMetrics[i];
             if (code < metric.First) hi = i;
             else if (code > metric.Last) lo = i+1;
-            else return (metric.Advance,metric.X,metric.Y);
+            else return metric.Value;
         }
         return (verticalAdvance,GlyphWidth(code)/2,verticalOrigin);
     }

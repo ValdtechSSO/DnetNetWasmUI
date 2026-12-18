@@ -2,6 +2,15 @@
 
 Starting point `db5f2e1`. Existing Docling extraction, rendering, form revisions and archive evidence checks and Dnet.Image.Pdf generation are inherited. Count only new public operations here. A phase stays partial until its outstanding scope is independently checked. Reopen a passing case only with a failing fixture, a newly agreed requirement or a named metric and baseline. Record the change and outcome in this file. Keep unsupported inputs explicit.
 
+## Thirty-ninth pass on 18 December 2026
+
+Base `e74d66a`. **OPEN-07**. The editor could parse an unsigned four-page PDF but the Lab failed to preview it in Chromium and WebKit. Three CID fonts had 47, 75 and 12 disjoint width entries in nonascending order. This was independent of the previous index and Unicode mapping cases.
+
+- [Horizontal](../../src/Dnet.Docling/PdfFont.cs) and [vertical](../../src/Dnet.Docling/PdfType3.cs) CID metrics now sort only when entries arrive out of order. Ranges stay compressed, with at most 65,536 entries per table. Duplicate, overlapping, reversed, truncated and out-of-bounds definitions still fail.
+- [Synthetic regressions](../../tests/Dnet.NetWasm.UnitTests/DoclingTests.cs) reproduced two horizontal failures and one vertical failure. The ordered and unordered inputs now agree on word boxes and vertical positions. Six malformed controls failed as expected.
+- Both browsers opened all four original pages and the compatibility copy, rotated only the first page, saved and reopened the downloads. qpdf and pypdf independently verified the downloads and retained text. The compatibility copy changed only the order of the width entries and also passed the previous reader. The copy and a full save without edits matched the original page streams, extracted text and rendered pixels in PDFium and Poppler at 108 dpi. The original hash stayed unchanged. No private documents in Git.
+- Release checks passed for 686 PDF and Docling unit tests, 50 AOT Lab browser tests, the PDF interoperability runner and forbidden API checks.
+
 ## Thirty-eighth pass on 18 December 2026
 
 Base `ab7d2e9`. Six private PDFs, 34 pages. Four already passed the Lab round trip in both browsers. Two failed in both browsers. Count only the three newly reproduced causes below. OPEN-01 through OPEN-03 and FORM-01/02 remain regression controls.

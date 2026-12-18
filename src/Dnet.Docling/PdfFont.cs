@@ -131,6 +131,16 @@ internal sealed partial class PdfFont
         }
     }
 
+    // Producers can list CID metrics in glyph usage order. Binary search
+    // requires disjoint, ordered ranges. Only sort when a boundary went back.
+    private static void SortMetrics<T>(List<(int First,int Last,T Value)> metrics)
+    {
+        metrics.Sort(static (a,b) => a.First.CompareTo(b.First));
+        for (int i=1;i<metrics.Count;i++)
+            if (metrics[i].First<=metrics[i-1].Last)
+                throw new InvalidDataException("Overlapping PDF font metrics.");
+    }
+
     // Keep uniform CID ranges compressed even if they cover the whole code space.
     private void ReadWidths(Dict font, Func<object?, object?> resolve)
     {
@@ -142,10 +152,12 @@ internal sealed partial class PdfFont
             double units = PdfText.Number(token);
             return units is >= 0 and <= 100000 ? units * unit : missing;
         }
+        bool unordered = false;
         void Add(int first, int last, object? item)
         {
-            if (last < first || last > 65535 || widths.Count > 0 && first <= widths[^1].Last)
+            if (last < first || last > 65535 || widths.Count >= 65536)
                 throw new InvalidDataException("Invalid PDF font width range.");
+            if (widths.Count > 0 && first <= widths[^1].Last) unordered = true;
             widths.Add((first, last, Advance(item, fallback)));
         }
 
@@ -194,6 +206,7 @@ internal sealed partial class PdfFont
                 Add(first, last, entries[i++]);
             }
         }
+        if (unordered) SortMetrics(widths);
     }
 
     internal double GlyphWidth(int code)

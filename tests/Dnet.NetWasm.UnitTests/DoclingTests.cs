@@ -402,12 +402,15 @@ public sealed class DoclingTests
         Assert.Equal(40, word.Box.Right);
     }
 
-    [Fact]
-    public void Pdf_cid_widths_track_glyphs_before_unicode_expansion()
+    [Theory]
+    [InlineData("1 [600 200] 3 4 800")]
+    [InlineData("3 4 800 1 [600 200]")]
+    [InlineData("3 [800] 1 [600] 4 [800] 2 [200]")]
+    public void Pdf_cid_widths_track_glyphs_before_unicode_expansion(string widths)
     {
-        const string font = """
+        string font = $"""
             << /Subtype /Type0 /Encoding /Identity-H /ToUnicode 9 0 R
-               /DescendantFonts [<< /DW 300 /W [1 [600 200] 3 4 800] >>] >>
+               /DescendantFonts [<< /DW 300 /W [{widths}] >>] >>
             """;
         const string cmap = "5 beginbfchar <0001> <FB01> <0002> <0020> <0003> <0041> <0004> <0042> <0005> <0043> endbfchar";
         var doc = DocumentConverter.Convert(Pdf("", "BT /F1 10 Tf 1 0 0 1 20 750 Tm <00010002000300040005> Tj ET", "", cmap, font), "cid.pdf");
@@ -416,6 +419,23 @@ public sealed class DoclingTests
         Assert.Equal(26, row.Words[0].Box.Right, 4);
         Assert.Equal(28, row.Words[1].Box.Left, 4);
         Assert.Equal(47, row.Words[1].Box.Right, 4);
+    }
+
+    [Theory]
+    [InlineData("/W [4 [600] 1 4 500]")]
+    [InlineData("/W [2 [300] 2 [300]]")]
+    [InlineData("/W [3 1 500]")]
+    [InlineData("/W [65535 [500 500]]")]
+    [InlineData("/W2 [3 4 -1000 500 880 2 [-1100 500 880 -1200 500 880]]")]
+    [InlineData("/W2 [1 [-1000 500]]")]
+    public void Pdf_cid_metrics_reject_overlaps_and_invalid_bounds(string metrics)
+    {
+        string font = $"""
+            << /Subtype /Type0 /Encoding /Identity-V /ToUnicode 9 0 R
+               /DescendantFonts [<< {metrics} >>] >>
+            """;
+        var source = Pdf("", "BT /F1 10 Tf <0001> Tj ET", "", "1 beginbfchar <0001> <0041> endbfchar", font);
+        Assert.Throws<InvalidDataException>(()=>DocumentConverter.Convert(source,"bad-widths.pdf"));
     }
 
     [Fact]
@@ -2165,12 +2185,14 @@ public sealed class DoclingTests
         Assert.Equal((16d,92d,true,false),word.Glyphs[1].GetPoint(0));
     }
 
-    [Fact]
-    public void Vertical_identity_uses_vertical_origins_and_advances()
+    [Theory]
+    [InlineData("1 [-1500 500 880]")]
+    [InlineData("2 3 -1000 500 880 1 [-1500 500 880]")]
+    public void Vertical_identity_uses_vertical_origins_and_advances(string metrics)
     {
-        const string font = """
+        string font = $"""
             << /Subtype /Type0 /Encoding /Identity-V /ToUnicode 9 0 R
-              /DescendantFonts [<< /Subtype /CIDFontType2 /DW 1000 /W2 [1 [-1500 500 880]] >>] >>
+              /DescendantFonts [<< /Subtype /CIDFontType2 /DW 1000 /W2 [{metrics}] >>] >>
             """;
         var d = DocumentConverter.Convert(Pdf("","BT /F1 10 Tf 100 700 Td <00010002> Tj ET","",
             "2 beginbfchar <0001> <65E5> <0002> <672C> endbfchar",font), "vertical.pdf");
